@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 from .. import settings_store
 from ..config import env
 from ..db import SessionLocal
-from ..models import AgentLog, Decision, Position
+from ..models import AgentLog, Decision, MarketSnapshot, Position
 from ..polymarket.service import markets
-from . import alerts, decision, estimator, portfolio, risk, transactions
+from . import alerts, decision, estimator, portfolio, risk, snapshots, transactions
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +52,10 @@ async def analyze_market(db: Session, m: dict) -> Decision:
                           f"{m['question'][:80]}: " + "; ".join(c["name"] for c in checks if not c["passed"]))
     db.add(d)
     db.commit()
+    try:  # forward-record the exact market context this decision was made in
+        await snapshots.capture(db, m, "decision", d.id)
+    except Exception as e:
+        log.warning("snapshot failed: %s", e)
     if d.tx_id:
         tx = db.get(transactions.Transaction, d.tx_id)
         tx.decision_id = d.id
@@ -145,11 +149,14 @@ runner = AgentRunner()
 async def sync_once():
     """Refresh markets, settle resolved positions, record equity snapshot."""
     await markets.refresh()
+    await sweep_once()
     with SessionLocal() as db:
         ids = {p.market_id for p in db.query(Position).filter(Position.status == "open").all()}
         ids |= {d.market_id for d in db.query(Decision).filter(Decision.resolved_outcome.is_(None)).all()
                 if d.market_end and d.market_end <= datetime.now(timezone.utc).replace(tzinfo=d.market_end.tzinfo)}
-        for mid in list(ids)[:25]:
+        ids |= {r[0] for r in db.query(MarketSnapshot.market_id).filter(MarketSnapshot.resolved_yes.is_(None)).distinct().limit(400).all()
+                if r[0] not in markets.cache.markets}  # snapshot markets that left the open-market list: check how they ended
+        for mid in list(ids)[:40]:
             m = await markets.get_market(mid)
             if m and m["closed"] and m["resolved_yes"] is not None:
                 settle(db, mid, m["resolved_yes"])
@@ -168,6 +175,7 @@ async def sync_once():
 
 
 def settle(db: Session, market_id: str, resolved_yes: int):
+    db.query(MarketSnapshot).filter(MarketSnapshot.market_id == market_id, MarketSnapshot.resolved_yes.is_(None)).update({"resolved_yes": resolved_yes})
     for d in db.query(Decision).filter(Decision.market_id == market_id, Decision.resolved_outcome.is_(None)).all():
         d.resolved_outcome = resolved_yes
     for p in db.query(Position).filter(Position.market_id == market_id, Position.status == "open").all():
@@ -177,6 +185,29 @@ def settle(db: Session, market_id: str, resolved_yes: int):
         alerts.notify(db, "info", "transaction", f"Position settled: {'WON' if win else 'LOST'}",
                       f"{p.question[:80]} — P&L {p.realized_pnl:+.2f} USD")
     db.commit()
+
+
+_last_sweep = 0.0
+
+
+async def sweep_once(force: bool = False) -> int:
+    """Record snapshots of the most-traded markets (independent of the AI agent / API key)."""
+    global _last_sweep
+    with SessionLocal() as db:
+        cfg = settings_store.load(db).recording
+        if not cfg.enabled or (not force and time.time() - _last_sweep < cfg.interval_minutes * 60):
+            return 0
+        _last_sweep = time.time()
+        top = [m for m in sorted(markets.cache.markets.values(), key=lambda x: -x["volume_24h"])
+               if m["active"] and m["liquidity"] >= cfg.min_liquidity][: cfg.top_n]
+        n = 0
+        for m in top:
+            try:
+                await snapshots.capture(db, m, "sweep")
+                n += 1
+            except Exception as e:
+                log.warning("sweep snapshot failed: %s", e)
+        return n
 
 
 async def sync_loop():

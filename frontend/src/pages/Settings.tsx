@@ -2,15 +2,18 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { Async, Badge, Button, Card, CardBody, CardHeader, Field, Input, PageHeader, Segmented, Select, Switch } from "../components/ui";
 import { useAction, useApi, usePrefs, useToast } from "../lib/hooks";
+import { ago, dateTime } from "../lib/format";
 import type { Settings } from "../lib/types";
 
-type Sec = "wallet" | "agent" | "risk" | "filters" | "notifications" | "preferences";
+type Sec = "wallet" | "agent" | "risk" | "filters" | "recording" | "notifications" | "preferences";
+interface Rec { enabled: boolean; interval_minutes: number; top_n: number; snapshots: number; markets: number; labelled: number; last_at: string | null; last_errors: string[] | null }
 type Rule = { min?: number; max?: number; int?: boolean; gt?: number };
 const RULES: Record<string, Rule> = {
   "agent.interval_minutes": { min: 1, max: 1440, int: true }, "agent.markets_per_cycle": { min: 1, max: 25, int: true }, "agent.reanalyze_after_minutes": { min: 5, max: 10080, int: true },
   "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.max_slippage": { min: 0, max: 0.3 },
   "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true },
   "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, "filters.min_days_to_resolution": { min: 0 }, "filters.max_days_to_resolution": { gt: 0 },
+  "recording.interval_minutes": { min: 5, max: 1440, int: true }, "recording.top_n": { min: 1, max: 100, int: true }, "recording.min_liquidity": { min: 0 },
   "preferences.refresh_seconds": { min: 5, max: 300, int: true }, "preferences.currency_decimals": { min: 0, max: 4, int: true },
 };
 function validate(path: string, v: unknown): string | null {
@@ -30,6 +33,8 @@ export default function SettingsPage() {
   const [s, setS] = useState<Settings | null>(null);
   const [sec, setSec] = useState<Sec>("wallet");
   const [key, setKey] = useState("");
+  const rec = useApi<Rec>("/recording", { enabled: true });
+  const capture = useAction(() => api.post<{ captured?: number }>("/recording/capture"), [["/recording"]], (r) => toast(`Recorded ${r.captured ?? 0} market snapshots`, "success"));
   const { toast } = useToast();
   const { setTheme } = usePrefs();
   useEffect(() => { if (q.data && !s) setS(q.data); }, [q.data]); // eslint-disable-line
@@ -59,7 +64,7 @@ export default function SettingsPage() {
         right={<Button variant="primary" disabled={!dirty || invalid || !!addrErr} loading={save.isPending} onClick={() => s && save.mutate(s)}>Save changes</Button>} />
       <Async q={q} skeleton={6}>{() => s && (
         <div className="space-y-5">
-          <Segmented value={sec} onChange={setSec} options={[{ value: "wallet", label: "Wallet" }, { value: "agent", label: "Agent" }, { value: "risk", label: "Risk limits" }, { value: "filters", label: "Market filters" }, { value: "notifications", label: "Notifications" }, { value: "preferences", label: "Preferences" }]} />
+          <Segmented value={sec} onChange={setSec} options={[{ value: "wallet", label: "Wallet" }, { value: "agent", label: "Agent" }, { value: "risk", label: "Risk limits" }, { value: "filters", label: "Market filters" }, { value: "recording", label: "Data recording" }, { value: "notifications", label: "Notifications" }, { value: "preferences", label: "Preferences" }]} />
 
           {sec === "wallet" && (
             <Card><CardHeader title="Wallet & execution" /><CardBody className="grid md:grid-cols-2 gap-5">
@@ -124,6 +129,32 @@ export default function SettingsPage() {
               </Field>
             </CardBody></Card>
           )}
+
+          {sec === "recording" && (<>
+            <Card>
+              <CardHeader title="Data recording" sub="Stores order book, spread, depth, recent money flow and spot price for the most-traded markets, then labels each snapshot with the real outcome. This is the only way to test executable prices honestly: Polymarket keeps no historical order books."
+                right={rec.data?.enabled ? <Badge tone="pos" dot>Recording</Badge> : <Badge>Off</Badge>} />
+              <CardBody>
+                {sw("recording.enabled", "Record market snapshots", "Runs in the background while the app is open; does not need the AI key")}
+                <div className="grid md:grid-cols-3 gap-5 pt-4">
+                  {num("recording.interval_minutes", "Interval (min)", "How often to record", "5")}
+                  {num("recording.top_n", "Markets per sweep", "Most-traded first", "1")}
+                  {num("recording.min_liquidity", "Min liquidity (USD)")}
+                </div>
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Recorded so far" right={<><Button size="sm" loading={capture.isPending} onClick={() => capture.mutate(undefined as never)}>Record now</Button><a href="/api/recording/export.csv"><Button size="sm" variant="primary">Export CSV</Button></a></>} />
+              <CardBody>
+                <div className="grid sm:grid-cols-4 gap-3">
+                  {[["Snapshots", rec.data?.snapshots ?? "…"], ["Markets", rec.data?.markets ?? "…"], ["Labelled with outcome", rec.data?.labelled ?? "…"], ["Last recorded", rec.data?.last_at ? ago(rec.data.last_at) : "never"]].map(([l, v]) => (
+                    <div key={l as string} className="rounded-xl bg-raised p-3"><div className="label">{l}</div><div className="num text-[18px] font-semibold mt-1">{v}</div></div>))}
+                </div>
+                {rec.data?.last_errors && rec.data.last_errors.length > 0 && <p className="text-warn text-[12px] mt-3">Last snapshot had partial data: {rec.data.last_errors.join("; ")}</p>}
+                <p className="text-mute text-[12px] mt-3">Snapshots are labelled automatically once Polymarket marks the market resolved. A meaningful test needs weeks of data: leave the app running.</p>
+              </CardBody>
+            </Card>
+          </>)}
 
           {sec === "notifications" && (
             <Card><CardHeader title="Notifications" /><CardBody>

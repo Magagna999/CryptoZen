@@ -50,6 +50,7 @@ export interface Settings {
   risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; emergency_stop: boolean };
   filters: { min_liquidity: number; min_volume: number; max_spread: number; min_days_to_resolution: number; max_days_to_resolution: number; keywords: string };
   notifications: { in_app: boolean; browser: boolean; min_severity: string; on_proposal: boolean; on_risk: boolean; on_transaction: boolean };
+  recording: { enabled: boolean; interval_minutes: number; top_n: number; min_liquidity: number };
   preferences: { theme: "dark" | "light"; refresh_seconds: number; currency_decimals: number; compact_numbers: boolean };
   secrets?: { anthropic_configured: boolean };
 }

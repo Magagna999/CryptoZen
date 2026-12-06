@@ -67,3 +67,20 @@ def test_metrics():
     assert brier(np.array([0.5]), np.array([1])) == pytest.approx(0.25)
     assert logit(np.array([0.5]))[0] == pytest.approx(0.0)
     assert np.isfinite(logit(np.array([0.0, 1.0]))).all()  # clipped, never inf
+
+
+def test_forward_evaluation_uses_executable_prices():
+    from scripts.evaluate_forward import evaluate, prepare
+
+    base = dict(question="Will the price of Bitcoin be above $100 on May 1?", asset="BTC", ts="2026-05-01T00:00:00",
+                end_date="2026-05-02T00:00:00", spot_vol_ann=0.5, market_id="m")
+    rows = []
+    for i in range(60):  # spot far above the strike => model ~99% YES while the market says 50% => BUY YES at the ask
+        y = 1 if i % 4 else 0
+        rows.append({**base, "spot_price": 150.0, "yes_bid": 0.48, "yes_ask": 0.52, "resolved_yes": y, "end_date": f"2026-05-{2 + i % 20:02d}T00:00:00"})
+    rows.append({**base, "spot_price": 150.0, "yes_bid": 0.5, "yes_ask": 0.5, "resolved_yes": None})  # unlabelled -> excluded
+    d = prepare(pd.DataFrame(rows))
+    assert len(d) == 60
+    r = evaluate(d)
+    assert r["trades"] == 60 and r["n"] == 60
+    assert r["pnl_mean"] == pytest.approx(0.75 - 0.52)  # pays the ASK (0.52), not the mid (0.50)

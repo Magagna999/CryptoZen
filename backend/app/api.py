@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from . import settings_store
 from .config import env
 from .db import get_db
-from .models import Alert, AgentLog, Decision, EquitySnapshot, Position, Transaction
+from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, Position, Transaction
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, decision, estimator, portfolio, risk, transactions
+from .services import alerts, analytics, decision, estimator, portfolio, risk, snapshots, transactions
 
 router = APIRouter(prefix="/api")
 
@@ -381,6 +381,51 @@ async def wallet_history(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), c
     return {"available": True, "items": [
         {"hash": t["hash"], "from": t["from"], "to": t["to"], "value": t["value"], "ts": int(t["timeStamp"]),
          "ok": t["isError"] == "0", "method": t.get("functionName", "").split("(")[0]} for t in (data["result"] if isinstance(data["result"], list) else [])]}
+
+
+# ------------------------------------------------------------------ prospective data recording
+@router.get("/recording")
+def recording_status(db: Session = Depends(get_db)):
+    from sqlalchemy import func
+
+    cfg = settings_store.load(db).recording
+    total = db.query(func.count(MarketSnapshot.id)).scalar()
+    last = db.query(MarketSnapshot).order_by(MarketSnapshot.ts.desc()).first()
+    labelled = db.query(func.count(MarketSnapshot.id)).filter(MarketSnapshot.resolved_yes.isnot(None)).scalar()
+    with_err = db.query(func.count(MarketSnapshot.id)).filter(func.json_array_length(MarketSnapshot.errors) > 0).scalar() if db.bind.dialect.name == "sqlite" else None
+    return {"enabled": cfg.enabled, "interval_minutes": cfg.interval_minutes, "top_n": cfg.top_n, "snapshots": total,
+            "markets": db.query(func.count(func.distinct(MarketSnapshot.market_id))).scalar(), "labelled": labelled,
+            "with_errors": with_err, "last_at": last.ts.isoformat() if last else None,
+            "last_errors": last.errors if last else None}
+
+
+@router.post("/recording/capture")
+async def recording_capture(market_id: str | None = None, db: Session = Depends(get_db)):
+    if market_id:
+        m = await _market(market_id)
+        return snapshots.view(await snapshots.capture(db, m, "manual"))
+    await markets.refresh()
+    return {"captured": await agent_svc.sweep_once(force=True)}
+
+
+@router.get("/recording/export.csv")
+def recording_export(db: Session = Depends(get_db)):
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    cols = ["id", "ts", "market_id", "question", "asset", "trigger", "decision_id", "yes_bid", "yes_ask", "yes_mid", "spread",
+            "bid_depth_5c_usd", "ask_depth_5c_usd", "imbalance", "last_trade_price", "volume_24h", "liquidity", "end_date", "resolved_yes"]
+    flow_k = ["n_1h", "signed_usd_1h", "gross_usd_1h", "n_24h", "signed_usd_24h", "gross_usd_24h", "big_usd_24h", "truncated"]
+    spot_k = ["symbol", "price", "ret_24h", "ret_7d", "vol_ann"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols + [f"flow_{k}" for k in flow_k] + [f"spot_{k}" for k in spot_k])
+    for r in db.query(MarketSnapshot).order_by(MarketSnapshot.id).yield_per(500):
+        v = snapshots.view(r)
+        w.writerow([v[c] for c in cols] + [(r.flow or {}).get(k) for k in flow_k] + [(r.spot or {}).get(k) for k in spot_k])
+    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=cryptoscope_snapshots.csv"})
 
 
 @router.get("/dashboard")

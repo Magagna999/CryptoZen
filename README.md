@@ -73,9 +73,12 @@ Preferences, limits and filters are edited in **Settings** and stored in the dat
 - Only 2-outcome markets are supported (multi-outcome markets are skipped and counted).
 - Not financial advice; LLM probabilities are not guaranteed to be calibrated — Analytics shows how well they do.
 
+## Research & data
+See [`docs/RESEARCH.md`](docs/RESEARCH.md): historical study (no edge found for spot/barrier/money-flow vs the Polymarket price on crypto-threshold markets), data download scripts, and the in-app **prospective recording** (Settings -> Data recording) that collects executable-price data for a proper forward test.
+
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 28 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 48 tests, no network (mocked HTTP + fake WebSocket server)
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)

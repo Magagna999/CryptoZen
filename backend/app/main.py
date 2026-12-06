@@ -25,7 +25,10 @@ async def lifespan(app: FastAPI):
     yield
     task.cancel()
     await agent_svc.runner.stop("Agent stopped (server shutdown)")
-    await markets.aclose()
+    try:
+        await markets.aclose()
+    except RuntimeError:  # connections bound to an already-closed event loop: nothing left to clean up
+        pass
 
 
 app = FastAPI(title="CryptoScope AI", version="1.0.0", lifespan=lifespan)

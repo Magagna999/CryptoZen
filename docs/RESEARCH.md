@@ -41,3 +41,14 @@ market price.** Crypto-threshold markets look efficiently priced at these horizo
 * The LLM estimator (needs an Anthropic key, and only on markets resolved after the model's knowledge cutoff).
 * Non-price markets (regulation, launches, FDV) where an LLM + news could have an edge; no news data yet.
 * Real execution costs: historical order books do not exist in the API and must be recorded going forward.
+
+## Prospective recording (running inside the app)
+Polymarket keeps no historical order books, so executable prices can only be tested on data recorded going forward.
+The app now stores, for the most-traded markets every 15 min **and** at every AI decision:
+best bid/ask, spread, depth within 5c on both sides, book imbalance, last trade, signed/gross USD flow over 1h/24h
+(from the Data API), spot price + 24h/7d return + annualised vol (Binance mirror). Each snapshot is labelled with the real
+outcome once the market resolves. Configure/inspect/export in **Settings -> Data recording** (or `GET /api/recording/export.csv`).
+
+Test it later (needs several hundred labelled snapshots, i.e. weeks of the app running):
+`python -m scripts.evaluate_forward cryptoscope_snapshots.csv` - tests the "trade against the market when the barrier model
+disagrees" lead at the REAL bid/ask (fees still excluded) with cluster-bootstrap intervals.

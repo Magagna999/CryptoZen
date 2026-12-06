@@ -114,3 +114,31 @@ class AgentLog(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     level: Mapped[str] = mapped_column(String(8), default="info")
     message: Mapped[str] = mapped_column(Text)
+
+
+class MarketSnapshot(Base):
+    """Prospective record of market microstructure + context at decision time (labelled with the outcome later)."""
+
+    __tablename__ = "market_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    market_id: Mapped[str] = mapped_column(String(64), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    asset: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    trigger: Mapped[str] = mapped_column(String(12))  # decision / sweep / manual
+    decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    yes_bid: Mapped[float | None] = mapped_column(Float, nullable=True)
+    yes_ask: Mapped[float | None] = mapped_column(Float, nullable=True)
+    yes_mid: Mapped[float | None] = mapped_column(Float, nullable=True)
+    spread: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bid_depth_5c_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ask_depth_5c_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    imbalance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_trade_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume_24h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    liquidity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    end_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flow: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    spot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    errors: Mapped[list] = mapped_column(JSON, default=list)
+    resolved_yes: Mapped[int | None] = mapped_column(Integer, nullable=True)

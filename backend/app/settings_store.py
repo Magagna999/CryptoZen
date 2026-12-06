@@ -49,6 +49,14 @@ class NotificationSettings(BaseModel):
     on_transaction: bool = True
 
 
+class RecordingSettings(BaseModel):
+    """Prospective data recording (order book, flow, spot) for honest future testing."""
+    enabled: bool = True
+    interval_minutes: int = Field(15, ge=5, le=1440)
+    top_n: int = Field(20, ge=1, le=100)
+    min_liquidity: float = Field(5000.0, ge=0)
+
+
 class Preferences(BaseModel):
     theme: str = Field("dark", pattern="^(dark|light)$")
     refresh_seconds: int = Field(15, ge=5, le=300)
@@ -62,6 +70,7 @@ class AppSettings(BaseModel):
     risk: RiskSettings = RiskSettings()
     filters: MarketFilters = MarketFilters()
     notifications: NotificationSettings = NotificationSettings()
+    recording: RecordingSettings = RecordingSettings()
     preferences: Preferences = Preferences()
 
 
