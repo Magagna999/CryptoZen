@@ -1,0 +1,116 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+
+
+class Decision(Base):
+    """One analysis of one market by the AI estimator, plus what the agent did about it."""
+
+    __tablename__ = "decisions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    market_id: Mapped[str] = mapped_column(String(64), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    p_model: Mapped[float] = mapped_column(Float)
+    p_market: Mapped[float] = mapped_column(Float)
+    edge: Mapped[float] = mapped_column(Float)  # edge of the chosen side (or best side if HOLD)
+    confidence: Mapped[float] = mapped_column(Float)
+    p_low: Mapped[float] = mapped_column(Float)
+    p_high: Mapped[float] = mapped_column(Float)
+    action: Mapped[str] = mapped_column(String(16))  # BUY_YES / BUY_NO / HOLD
+    size_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(16))  # proposed / blocked / no_edge
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    factors: Mapped[list] = mapped_column(JSON, default=list)
+    risk_checks: Mapped[list] = mapped_column(JSON, default=list)
+    model: Mapped[str] = mapped_column(String(64), default="")
+    tx_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
+    resolved_outcome: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 = YES won
+    market_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    market_id: Mapped[str] = mapped_column(String(64), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(3))  # YES / NO
+    price: Mapped[float] = mapped_column(Float)  # limit price per share (0-1)
+    size_usd: Mapped[float] = mapped_column(Float)
+    shares: Mapped[float] = mapped_column(Float)
+    # proposed -> awaiting_signature -> confirmed | failed ;  proposed -> rejected
+    status: Mapped[str] = mapped_column(String(24), default="proposed", index=True)
+    source: Mapped[str] = mapped_column(String(16), default="agent")  # agent / manual
+    mode: Mapped[str] = mapped_column(String(8), default="paper")
+    wallet_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signature: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nonce: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_checks: Mapped[list] = mapped_column(JSON, default=list)
+    p_model: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p_market: Mapped[float | None] = mapped_column(Float, nullable=True)
+    decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class Position(Base):
+    __tablename__ = "positions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_id: Mapped[str] = mapped_column(String(64), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(3))
+    shares: Mapped[float] = mapped_column(Float)
+    avg_price: Mapped[float] = mapped_column(Float)
+    cost: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(8), default="open", index=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    close_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    realized_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_price: Mapped[float | None] = mapped_column(Float, nullable=True)  # last mark for this outcome
+    market_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tx_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mode: Mapped[str] = mapped_column(String(8), default="paper")
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    severity: Mapped[str] = mapped_column(String(8))  # info / warning / critical
+    kind: Mapped[str] = mapped_column(String(24))  # risk / agent / transaction / system
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class EquitySnapshot(Base):
+    __tablename__ = "equity_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    equity: Mapped[float] = mapped_column(Float)
+    cash: Mapped[float] = mapped_column(Float)
+    positions_value: Mapped[float] = mapped_column(Float)
+
+
+class AgentLog(Base):
+    __tablename__ = "agent_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    level: Mapped[str] = mapped_column(String(8), default="info")
+    message: Mapped[str] = mapped_column(Text)
