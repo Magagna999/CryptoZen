@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import settings_store
 from ..models import EquitySnapshot, Position
-from .polymarket import markets
+from ..polymarket.service import markets
 
 
 def mark_price(pos: Position, market: dict | None) -> float:
