@@ -6,7 +6,8 @@ from .models import Setting
 
 
 class WalletSettings(BaseModel):
-    allowed_address: str = ""  # if set, only this address may authorize transactions
+    allowed_address: str = Field("", pattern=r"^(0x[0-9a-fA-F]{40})?$")  # if set, only this address may authorize transactions
+    account_wallet: str = Field("", pattern=r"^(0x[0-9a-fA-F]{40})?$")  # your Polymarket ACCOUNT wallet (profile menu on polymarket.com); empty = look it up
     default_chain_id: int = 137
     execution_mode: str = Field("paper", pattern="^(paper|live)$")
 

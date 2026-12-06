@@ -38,6 +38,12 @@ class DataClient:
         pg = page.get("pagination") or {}
         return rows, pg.get("next_cursor") if pg.get("has_more") else None
 
+    async def value(self, user: str) -> float | None:
+        """GET /v2/value?user= -> {data: {proxy_wallet, value}}: mark-to-market value of the wallet's positions (cash NOT included)."""
+        d = await self.http.get("/v2/value", {"user": _check_addr(user)})
+        v = (d.get("data") or {}).get("value") if isinstance(d, dict) else None
+        return float(v) if isinstance(v, (int, float)) else None
+
     async def trades(self, user: str | None = None, condition: str | None = None, limit: int = 50,
                      cursor: str | None = None) -> tuple[list[PublicTrade], str | None]:
         """GET /v2/trades — global feed, or filtered by user / condition id."""

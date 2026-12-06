@@ -38,6 +38,20 @@ a wallet signature. They are deliberately **not** implemented here.
 | `DataClient.trades` | `GET /v2/trades?user=&condition=&limit=&cursor=` | Same envelope; `side` BUY/SELL, `price`, `size`, `timestamp`, `transaction_hash`. Global feed when no filter. |
 | `MarketStream` | `wss://…/ws/market` | See below. |
 
+### Account wallet & collateral (wallet page; verified against docs.polymarket.com, 2026-12-06)
+* Collateral for **all** trading is **pUSD**: ERC-20, 6 decimals, Polygon, `0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`
+  (docs: *concepts/pusd*, *resources/contracts*). USDC.e wraps into pUSD via CollateralOnramp `0x93070a84...B8ee`.
+* Funds and positions are held in an **account wallet** (Deposit Wallet for accounts deployed since 2026-05-04; legacy Proxy
+  or Safe wallets), which is a *different address* from the MetaMask signer (docs: *trading/wallets-auth*).
+* `GET gamma /public-profile?address=<signer>` -> `proxyWallet` (the account wallet). **Caveat (observed):** for an address with no
+  linked wallet the API still answers 200 with `proxyWallet` equal to the queried address, so "same address" means *no separate
+  account wallet known*, not "no account". The app lets you set the account wallet manually (Settings -> Wallet).
+* `GET data /v2/value?user=<account wallet>` -> `{data:{proxy_wallet, value}}`: mark-to-market value of positions, **cash not included**
+  (cash = pUSD balance of the account wallet, read on-chain).
+* Backend endpoint `GET /api/wallet/polymarket?address=` exposes only: account wallet, whether it equals the signer, portfolio
+  value, open-position count. No profile text is passed on.
+* V2 markets use new position tokens/contracts (docs: *migrate/polymarket-v2*); only relevant for live order placement, which is not implemented.
+
 ### Market identity & outcome tokens
 A Gamma market carries `conditionId` and `clobTokenIds` (a **JSON-encoded string** `"[\"<yes>\",\"<no>\"]"`), with
 `outcomes` and `outcomePrices` encoded the same way. Token *i* corresponds to outcome *i*. We keep only 2-outcome

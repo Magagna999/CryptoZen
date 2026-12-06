@@ -77,7 +77,7 @@ Run the built-in diagnosis and read the output (it also tells you what to send w
 1. **Markets** — live crypto markets appear immediately (no key needed).
 2. **Settings → Agent** — choose the AI provider (**DeepSeek** or **Anthropic Claude**) and paste its API key to enable AI estimates and the agent. The key is stored only in your local database. Without a key the AI
    pages say *unavailable*; nothing is simulated.
-3. **MetaMask Wallet** — connect MetaMask, then press **Run wallet test**: it checks browser, connection, network, balance reads, a no-gas signature and backend verification, and tells you where and why it stops.
+3. **MetaMask Wallet** — connect MetaMask. The page shows what your MetaMask address holds (POL, pUSD, USDC.e, USDC) and, in **Polymarket account**, where your Polymarket funds really live: an *account wallet* that is a different address from MetaMask (cash in pUSD + positions value). If it is not found automatically, paste the address from your polymarket.com profile menu in Settings → Wallet. Then press **Run wallet test**: it checks browser, connection, network, balance reads, a no-gas signature and backend verification, and tells you where and why it stops.
 4. **Settings → Risk limits** — set the paper bankroll and limits.
 5. **AI Agent → Start**, or open any market → **Analyze with AI** / **Propose trade**.
 6. **Transactions** — review the risk checks and **Authorize with MetaMask**.
@@ -144,12 +144,20 @@ In a future live mode exits would have to be proposed for your signature (live e
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 100 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 117 tests, no network (mocked HTTP + fake WebSocket server)
+                                                     # research tests need `pip install -r requirements-research.txt`, otherwise they are skipped
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)
 cd frontend && node e2e/wallet-test.cjs              # E2E of the 'Test wallet' diagnostic (ok / rejected / not connected)
+cd frontend && node e2e/wallet-page.cjs              # E2E of balances + Polymarket account card (3 situations)
 ```
+
+## Continuous integration
+`.github/workflows/ci.yml` runs on every push/PR: backend with pinned versions (`backend/requirements-ci.lock`, Python 3.13, plus a
+second run under `TZ=Europe/Rome` to catch time-zone bugs), backend with the latest dependencies (Python 3.12), lint (`ruff`),
+frontend typecheck + production build, and launcher-script checks. The browser E2E scripts are not in CI (they need Playwright and
+live Polymarket data); run them locally.
 
 ## Layout
 ```

@@ -420,6 +420,22 @@ def wallet_verify(body: WalletVerifyIn, db: Session = Depends(get_db)):
             "allowed_signer_ok": (not allowed) or allowed.lower() == signer.lower(), "allowed_signer": allowed or None}
 
 
+@router.get("/wallet/polymarket")
+async def wallet_polymarket(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), db: Session = Depends(get_db)):
+    """Public Polymarket facts about the connected signer: which ACCOUNT wallet holds its funds, and what it holds.
+    Read-only public data (Gamma profile + Data API); nothing is signed or sent from the wallet."""
+    override = settings_store.load(db).wallet.account_wallet
+    try:
+        account = override.lower() if override else (await markets.gamma.account_wallet(address) or address.lower())
+        value = await markets.data.value(account)
+        rows, more = await markets.data.positions(user=account, status="OPEN", limit=100)
+    except (ApiError, ValueError) as e:
+        raise _upstream(e) from e
+    return {"signer": address.lower(), "account_wallet": account, "source": "settings" if override else "profile",
+            "same_as_signer": account == address.lower(), "portfolio_value": value, "open_positions": len(rows),
+            "open_positions_more": bool(more), "has_activity": bool((value or 0) > 0 or rows)}
+
+
 @router.get("/wallet/history")
 async def wallet_history(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), chain_id: int = 137):
     if not env.etherscan_api_key:

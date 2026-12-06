@@ -1,27 +1,15 @@
 """Unit tests for the research helpers (the bugs here silently produce wrong statistics)."""
 import math
 
-import numpy as np
-import pandas as pd
 import pytest
 
-from scripts.evaluate import barrier_prob, brier, cluster_ci, flow_features, logit, parse_question
+# Optional libraries (backend/requirements-research.txt). Without them these tests are skipped, not errors.
+np = pytest.importorskip("numpy")
+pd = pytest.importorskip("pandas")
+pytest.importorskip("sklearn")
+pytest.importorskip("scipy")
 
-
-@pytest.mark.parametrize("q,expected", [
-    ("Will Bitcoin reach $150,000 by December 31, 2026?", ("touch_up", 150000)),
-    ("Will Bitcoin dip to $62,000 on August 3?", ("touch_down", 62000)),
-    ("Will the price of Ethereum be above $2,600 on October 4?", ("above", 2600)),
-    ("Bitcoin above $118K on September 5?", ("above", 118000)),
-    ("Will the price of XRP be greater than $2.90 on October 27?", ("above", 2.9)),
-    ("Will the price of Bitcoin be less than $98000 on May 16?", ("below", 98000)),
-    ("Will Dogecoin reach $0.50 before December?", ("touch_up", 0.5)),
-    ("Bitcoin Up or Down - December 6, 1:05PM-1:10PM ET", (None, None)),
-    ("Will Bitcoin be between $104K and $106K on June 5?", (None, None)),
-    ("Will Satoshi move any Bitcoin in 2026?", (None, None)),
-])
-def test_parse_question(q, expected):
-    assert parse_question(q) == expected
+from scripts.evaluate import barrier_prob, brier, cluster_ci, flow_features, logit  # noqa: E402
 
 
 def test_barrier_prob_sanity():

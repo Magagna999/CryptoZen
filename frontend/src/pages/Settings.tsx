@@ -63,7 +63,7 @@ export default function SettingsPage() {
     </div>
   );
   const invalid = s ? Object.keys(RULES).some((p) => validate(p, get(p))) : false;
-  const addrErr = s && s.wallet.allowed_address && !/^0x[0-9a-fA-F]{40}$/.test(s.wallet.allowed_address) ? "Not a valid 0x address" : null;
+  const addrErr = s && ((s.wallet.allowed_address && !/^0x[0-9a-fA-F]{40}$/.test(s.wallet.allowed_address)) || (s.wallet.account_wallet && !/^0x[0-9a-fA-F]{40}$/.test(s.wallet.account_wallet))) ? "Not a valid 0x address" : null;
   const dirty = !!s && !!q.data && JSON.stringify({ ...s, secrets: 0 }) !== JSON.stringify({ ...q.data, secrets: 0 });
 
   return (
@@ -85,6 +85,9 @@ export default function SettingsPage() {
                 <Select value={s.wallet.default_chain_id} onChange={(e) => set("wallet.default_chain_id", Number(e.target.value))}>
                   <option value={137}>Polygon (137) — Polymarket</option><option value={1}>Ethereum (1)</option>
                 </Select>
+              </Field>
+              <Field label="Polymarket account wallet (optional)" hint="The address shown in your polymarket.com profile menu. Polymarket holds funds and positions there, not in the MetaMask address. Leave empty to look it up automatically." error={s.wallet.account_wallet && !/^0x[0-9a-fA-F]{40}$/.test(s.wallet.account_wallet) ? "Not a valid 0x address" : null}>
+                <Input className="font-mono text-[12px]" placeholder="0x…" value={s.wallet.account_wallet} onChange={(e) => set("wallet.account_wallet", e.target.value.trim())} />
               </Field>
               <Field label="Allowed signer address (optional)" hint="If set, only this address can authorize transactions" error={addrErr}>
                 <Input className="font-mono text-[12px]" placeholder="0x…" value={s.wallet.allowed_address} onChange={(e) => set("wallet.allowed_address", e.target.value.trim())} />

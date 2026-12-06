@@ -7,6 +7,7 @@ import { useApi, useToast } from "../lib/hooks";
 import { EXPLORERS, TOKENS, erc20Abi, wagmiConfig } from "../lib/wagmi";
 import { useState } from "react";
 import { WalletTest } from "../components/WalletTest";
+import { PolymarketAccountCard } from "../components/PolymarketAccount";
 
 export default function WalletPage() {
   const { address, isConnected, connector, status } = useAccount();
@@ -54,14 +55,15 @@ export default function WalletPage() {
           </CardBody>
         </Card>
         <Card className="lg:col-span-2">
-          <CardHeader title="Token balances" sub="Read directly from the chain through your wallet's RPC" />
+          <CardHeader title="MetaMask token balances" sub="What your MetaMask address holds on-chain. Polymarket trades with pUSD, which usually sits in your Polymarket account wallet (card below)." />
           {!isConnected ? <Empty title="Connect a wallet to see balances" /> : (
             <Table><thead><tr><Th>Asset</Th><Th>Network</Th><Th right>Balance</Th></tr></thead><tbody>
               <tr><Td className="font-medium">{native.data?.symbol ?? chain?.nativeCurrency.symbol}</Td><Td className="text-mute">{chain?.name}</Td><Td right mono>{native.isLoading ? "…" : native.error ? <span className="text-neg">error</span> : num(Number(native.data?.formatted), 4)}</Td></tr>
-              {tokens.map((t, i) => { const r = bal.data?.[i]; return <tr key={t.address}><Td className="font-medium">{t.symbol}</Td><Td className="text-mute">{chain?.name}</Td><Td right mono>{bal.isLoading ? "…" : r?.status === "success" ? num(Number(formatUnits(r.result as bigint, t.decimals)), 2) : <span className="text-neg">error</span>}</Td></tr>; })}
+              {tokens.map((t, i) => { const r = bal.data?.[i]; return <tr key={t.address}><Td className="font-medium">{t.symbol}{t.label && <span className="block text-faint text-[11.5px] font-normal">{t.label}</span>}</Td><Td className="text-mute">{chain?.name}</Td><Td right mono>{bal.isLoading ? "…" : r?.status === "success" ? num(Number(formatUnits(r.result as bigint, t.decimals)), 2) : <span className="text-neg">error</span>}</Td></tr>; })}
               {!tokens.length && <tr><Td className="text-mute" >No tracked tokens on this network.</Td><Td /><Td /></tr>}
             </tbody></Table>)}
         </Card>
+        <PolymarketAccountCard />
         <WalletTest />
         <Card className="lg:col-span-3">
           <CardHeader title="Transaction history" sub="On-chain activity for the connected address" />

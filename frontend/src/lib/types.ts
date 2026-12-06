@@ -46,7 +46,7 @@ export interface Health {
 }
 export interface Alert { id: number; created_at: string; severity: "info" | "warning" | "critical"; kind: string; title: string; body: string; read: boolean }
 export interface Settings {
-  wallet: { allowed_address: string; default_chain_id: number; execution_mode: "paper" | "live" };
+  wallet: { allowed_address: string; account_wallet: string; default_chain_id: number; execution_mode: "paper" | "live" };
   profiles: Record<"events" | "price" | "updown", { enabled: boolean; use_llm: boolean; min_days: number; max_days: number }>;
   agent: { daily_call_budget: number; reanalyze_min_move: number; reanalyze_min_gap_minutes: number; sizing_mode: "fixed" | "kelly"; fixed_stake_usd: number; provider: "anthropic" | "deepseek"; model: string; thinking: boolean; interval_minutes: number; markets_per_cycle: number; reanalyze_after_minutes: number; min_edge: number; min_confidence: number; kelly_fraction: number; max_slippage: number };
   risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; max_group_pct: number; max_asset_pct: number; max_depth_pct: number; max_drawdown_pct: number; emergency_stop: boolean };
@@ -62,4 +62,9 @@ export interface Plan {
   idle_reason: string | null; eligible: number; eligible_by_kind: Record<string, number>; skipped: Record<string, number>;
   calls_24h: number; budget: number; budget_left: number | null;
   picks: { id: string; question: string; kind: string; yes_price: number; end_date: string | null; volume_24h: number }[];
+}
+
+export interface PolymarketAccount {
+  signer: string; account_wallet: string; source: "profile" | "settings"; same_as_signer: boolean;
+  portfolio_value: number | null; open_positions: number; open_positions_more: boolean; has_activity: boolean;
 }

@@ -51,6 +51,17 @@ class GammaClient:
         except NotFound:
             return None
 
+    async def account_wallet(self, address: str) -> str | None:
+        """GET /public-profile?address= -> `proxyWallet`, the Polymarket ACCOUNT wallet (deposit/proxy/safe) that holds the funds
+        and positions of a signer address. Verified live: for an address with no linked wallet the API still answers with a
+        profile whose proxyWallet equals the queried address, so equality means 'no separate account wallet known'."""
+        try:
+            d = await self.http.get("/public-profile", {"address": address})
+        except NotFound:
+            return None
+        w = d.get("proxyWallet") if isinstance(d, dict) else None
+        return w.lower() if isinstance(w, str) and w.startswith("0x") else None
+
     async def search(self, query: str, limit: int = 20) -> list[dict]:
         """GET /public-search — raw passthrough, used only for discovery."""
         return (await self.http.get("/public-search", {"q": query, "limit_per_type": limit})).get("events", [])
