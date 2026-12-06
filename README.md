@@ -37,6 +37,26 @@ cd ../frontend && npm install && npm run build
 cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
 ```
 
+## On a Mac (step by step)
+1. Install the tools once (Terminal). The Python that ships with macOS is too old (3.9), so use Homebrew:
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if you have brew
+   brew install python@3.12 node
+   ```
+   Open a **new** Terminal window afterwards. (`python@3.12` provides `python3.12`; the launcher finds it by itself.)
+2. Get the code on the right branch:
+   ```bash
+   git clone -b claude/kind-dirac-p026fb https://github.com/Magagna999/CryptoZen && cd CryptoZen
+   ```
+3. Start it: `./start.sh` — or **double-click `start.command`** in Finder (first time: right-click -> Open).
+   If you get "permission denied": `chmod +x start.sh start.command`.
+4. Use **Chrome, Brave, Edge or Firefox** for the wallet: MetaMask does not exist for Safari. On a Mac the launcher opens the first of
+   those it finds (`BROWSER_APP="Brave Browser" ./start.sh` to choose). Otherwise open http://localhost:8000 yourself in one of them.
+5. The launcher keeps the Mac from idle-sleeping while it runs (`caffeinate`), because sleep pauses the agent and the data recording.
+   Closing the lid still sleeps the Mac. Keep it plugged in and the lid open (or use an external display) for long recordings.
+6. macOS may ask "Do you want the application Python to accept incoming network connections?": the server only listens on localhost,
+   so either answer is fine.
+
 ## If it does not start
 Run the built-in diagnosis and read the output (it also tells you what to send when asking for help):
 ```bash
