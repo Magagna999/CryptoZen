@@ -118,8 +118,10 @@ async def hourly_prices(markets: list[dict], path: Path, window_days: float = 9.
     done = set()
     if path.exists():
         done = {r["market_id"] for r in csv.DictReader(path.open())}
-    todo = [m for m in markets if m["market_id"] not in done]
-    print(f"  hourly: {len(done)} markets already on disk; fetching {len(todo)}", flush=True)
+    empty_p = path.with_name(path.stem + "_empty.txt")  # markets the API has no hourly window for: do not re-ask every run
+    empty = set(empty_p.read_text().split()) if empty_p.exists() else set()
+    todo = [m for m in markets if m["market_id"] not in done and m["market_id"] not in empty]
+    print(f"  hourly: {len(done)} markets on disk, {len(empty)} known empty; fetching {len(todo)}", flush=True)
     new_file = not path.exists()
     rows = 0
     with path.open("a", newline="") as f:
@@ -137,12 +139,15 @@ async def hourly_prices(markets: list[dict], path: Path, window_days: float = 9.
                 return
             for pt in h:
                 w.writerow([m["market_id"], pt["t"], pt["p"]])
+            if not h:
+                empty.add(m["market_id"])
             rows += len(h)
 
         for i in range(0, len(todo), 60):
             await asyncio.gather(*(one(m) for m in todo[i : i + 60]))
             if (i // 60) % 20 == 0:
                 print(f"  hourly: {min(i + 60, len(todo))}/{len(todo)} markets, {rows} points", flush=True)
+    empty_p.write_text("\n".join(sorted(empty)))
     await http.aclose()
     return rows
 
@@ -208,12 +213,15 @@ async def candles(symbol: str, start_ms: int, append: bool = False) -> int:
             k = await http.get("/api/v3/klines", {"symbol": symbol, "interval": "1h", "limit": 1000, "startTime": t})
             if not k:
                 break
+            raw_n = len(k)
             k = [r for r in k if r[6] < datetime.now(timezone.utc).timestamp() * 1000]  # closed candles only
+            if not k:  # only the still-forming candle was returned: we are up to date
+                break
             for r in k:
                 w.writerow([datetime.fromtimestamp(r[0] / 1000, timezone.utc).isoformat(), r[1], r[2], r[3], r[4], r[5]])
             n += len(k)
             t = k[-1][0] + 3600_000
-            if len(k) < 1000:
+            if raw_n < 1000:
                 break
     await http.aclose()
     return n

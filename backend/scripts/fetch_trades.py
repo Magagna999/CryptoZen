@@ -45,6 +45,7 @@ async def main():
     ap.add_argument("--min-days", type=float, default=3)
     ap.add_argument("--days", type=float, default=5, help="keep trades from the last N days before end")
     ap.add_argument("--max-pages", type=int, default=80)
+    ap.add_argument("--concurrency", type=int, default=12, help="parallel requests; /v2/trades allows 300 req/10s")
     ap.add_argument("--limit", type=int, default=0, help="only process this many markets (0 = all)")
     a = ap.parse_args()
     out_p, done_p = DATA / "polymarket_flow_hourly.csv", DATA / "polymarket_flow_done.txt"
@@ -53,7 +54,7 @@ async def main():
     if a.limit:
         todo = todo[: a.limit]
     print(f"{len(todo)} markets to fetch ({len(done)} done already)", flush=True)
-    http = ApiClient("https://data-api.polymarket.com", timeout=60, concurrency=6)
+    http = ApiClient("https://data-api.polymarket.com", timeout=60, concurrency=a.concurrency)
     new = not out_p.exists()
     f, fd = out_p.open("a", newline=""), done_p.open("a")
     w = csv.writer(f)
@@ -100,7 +101,7 @@ async def main():
         stats["capped"] += int(capped)  # hit max-pages before reaching the window start: window is incomplete
 
     for i in range(0, len(todo), 30):
-        await asyncio.gather(*(one(m) for m in todo[i : i + 30]))
+        await asyncio.gather(*(one(m) for m in todo[i : i + 30]))  # 30 markets in flight, throttled by the client's semaphore
         f.flush(), fd.flush()
         if (i // 30) % 10 == 0:
             print(f"  {min(i + 30, len(todo))}/{len(todo)} markets, {stats['rows']} trades, {stats['capped']} capped, {stats['failed']} failed", flush=True)
