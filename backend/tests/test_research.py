@@ -72,3 +72,13 @@ def test_forward_evaluation_uses_executable_prices():
     r = evaluate(d)
     assert r["trades"] == 60 and r["n"] == 60
     assert r["pnl_mean"] == pytest.approx(0.75 - 0.52)  # pays the ASK (0.52), not the mid (0.50)
+
+
+def test_ladder_pnl_pays_both_legs_costs_and_realised_payoff():
+    from scripts.evaluate_ladders import pnl
+
+    d = pd.DataFrame([dict(pe=0.50, ph=0.60, ye=1, yh=0), dict(pe=0.50, ph=0.60, ye=1, yh=1), dict(pe=0.50, ph=0.60, ye=0, yh=0)])
+    gross = pnl(d, 0.0, fee_rate=0.0)
+    assert gross == pytest.approx([2 - 0.9, 1 - 0.9, 1 - 0.9])           # payoff 2 / 1 / 1 minus cost .5 + .4
+    net = pnl(d, 0.01, fee_rate=0.01)
+    assert (net < gross).all() and net[1] == pytest.approx(1 - (0.51 + 0.41 + 0.01 * 0.25 + 0.01 * 0.4 * 0.6))

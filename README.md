@@ -144,9 +144,10 @@ In a future live mode exits would have to be proposed for your signature (live e
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 117 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 127 tests, no network (mocked HTTP + fake WebSocket server)
                                                      # research tests need `pip install -r requirements-research.txt`, otherwise they are skipped
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
+cd backend && .venv/bin/python -m scripts.scan_ladders_live     # strike-ladder consistency at executable prices (also runs inside the app)
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)
 cd frontend && node e2e/wallet-test.cjs              # E2E of the 'Test wallet' diagnostic (ok / rejected / not connected)

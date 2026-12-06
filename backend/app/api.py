@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from . import settings_store
 from .config import env
 from .db import get_db
-from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, Position, Transaction
+from .models import Alert, AgentLog, Decision, EquitySnapshot, LadderScan, MarketSnapshot, Position, Transaction
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, estimator, exits, portfolio, risk, snapshots, transactions, wallet_check
+from .services import alerts, analytics, estimator, exits, ladders, portfolio, risk, snapshots, transactions, wallet_check
 
 router = APIRouter(prefix="/api")
 
@@ -450,6 +450,21 @@ async def wallet_history(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), c
     return {"available": True, "items": [
         {"hash": t["hash"], "from": t["from"], "to": t["to"], "value": t["value"], "ts": int(t["timeStamp"]),
          "ok": t["isError"] == "0", "method": t.get("functionName", "").split("(")[0]} for t in (data["result"] if isinstance(data["result"], list) else [])]}
+
+
+# ------------------------------------------------------------------ ladder consistency
+@router.get("/ladders")
+async def ladder_status(db: Session = Depends(get_db)):
+    """Live scan of every strike ladder at executable prices + what the recorded scans say about how often a gap appears."""
+    from sqlalchemy import func
+
+    await markets.refresh()
+    now = ladders.scan(list(markets.cache.markets.values()))
+    h = db.query(func.count(LadderScan.id), func.coalesce(func.sum(LadderScan.pairs), 0), func.coalesce(func.sum(LadderScan.mid_violations), 0),
+                 func.coalesce(func.sum(LadderScan.touch_violations), 0), func.coalesce(func.sum(LadderScan.profitable), 0),
+                 func.max(LadderScan.best_net), func.min(LadderScan.ts)).one()
+    return {"now": now, "history": {"scans": h[0], "pairs_checked": int(h[1]), "mid_violations": int(h[2]), "touch_violations": int(h[3]),
+                                    "profitable": int(h[4]), "best_net_ever": h[5], "since": h[6].isoformat() if h[6] else None}}
 
 
 # ------------------------------------------------------------------ prospective data recording

@@ -15,9 +15,9 @@ from ..db import SessionLocal
 from collections import Counter
 
 from ..marketdata.question import market_kind
-from ..models import AgentLog, Decision, LlmCall, MarketSnapshot, Position, Transaction
+from ..models import AgentLog, Decision, LadderScan, LlmCall, MarketSnapshot, Position, Transaction
 from ..polymarket.service import markets
-from . import alerts, decision, estimator, exits, liquidity, portfolio, risk, snapshots, transactions
+from . import alerts, decision, estimator, exits, ladders, liquidity, portfolio, risk, snapshots, transactions
 from ..timeutil import as_utc
 from .groups import group_key
 
@@ -338,7 +338,22 @@ async def sweep_once(force: bool = False) -> int:
                 n += 1
             except Exception as e:
                 log.warning("sweep snapshot failed: %s", e)
+        record_ladder_scan(db)
         return n
+
+
+def record_ladder_scan(db: Session) -> dict:
+    """Scan all strike ladders at the current executable prices, keep the summary, and flag any guaranteed-profit pair (once an hour)."""
+    r = ladders.scan(list(markets.cache.markets.values()))
+    db.add(LadderScan(markets=r["markets"], ladders=r["ladders"], pairs=r["pairs"], mid_violations=r["mid_violations"],
+                      touch_violations=r["touch_violations"], profitable=r["profitable"], best_net=r["best_net"], best=r["best"]))
+    db.commit()
+    if r["profitable"]:
+        b = r["best"][0]
+        alerts.notify(db, "info", "agent", "Ladder candidate: guaranteed profit after fees",
+                      f"{b['event'][:60]} ({b['kind']}, {b['end']}): buy YES '{b['easy']['question'][-40:]}' @ {b['easy']['ask']:.3f} + NO '{b['hard']['question'][-40:]}' "
+                      f"(bid {b['hard']['bid']:.3f}) = {b['net']:+.4f}/unit net. Verify depth before trusting: quotes may be stale.", dedupe_minutes=60)
+    return r
 
 
 async def sync_loop():

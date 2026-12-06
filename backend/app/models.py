@@ -162,3 +162,19 @@ class LlmCall(Base):
     model: Mapped[str] = mapped_column(String(80), default="")
     source: Mapped[str] = mapped_column(String(8), default="agent")  # agent / manual
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class LadderScan(Base):
+    """One scan of every strike ladder with executable prices (how often is a guaranteed-profit pair available?)."""
+
+    __tablename__ = "ladder_scans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    markets: Mapped[int] = mapped_column(Integer)
+    ladders: Mapped[int] = mapped_column(Integer)
+    pairs: Mapped[int] = mapped_column(Integer)
+    mid_violations: Mapped[int] = mapped_column(Integer)
+    touch_violations: Mapped[int] = mapped_column(Integer)
+    profitable: Mapped[int] = mapped_column(Integer)
+    best_net: Mapped[float | None] = mapped_column(Float, nullable=True)
+    best: Mapped[list] = mapped_column(JSON, default=list)

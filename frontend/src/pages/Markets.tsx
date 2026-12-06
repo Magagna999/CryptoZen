@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Search, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { LadderCard } from "../components/LadderCard";
 import { MarketDetail } from "../components/market";
 import { Async, Badge, Card, Empty, Input, PageHeader, Select, Table, Td, Th, cx } from "../components/ui";
 import { cents, usdC, until } from "../lib/format";
@@ -20,6 +21,7 @@ export default function Markets() {
   return (
     <>
       <PageHeader title="Markets" sub="Live crypto prediction markets from Polymarket (Gamma + CLOB). Prices update over WebSocket." right={src && <>{src.stale && <Badge tone="warn">Stale · {src.error}</Badge>}<Badge tone={src.stream.connected ? "pos" : "warn"} dot>{src.stream.connected ? "Live stream" : "Stream offline"}</Badge></>} />
+      <LadderCard />
       <Card>
         <div className="p-4 flex flex-wrap gap-3 border-b">
           <div className="relative flex-1 min-w-[220px]"><Search size={14} className="absolute left-3 top-3 text-faint" /><Input className="pl-9 font-sans" placeholder="Search markets…" value={q} onChange={(e) => setQ(e.target.value)} /></div>

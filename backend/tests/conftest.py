@@ -21,10 +21,12 @@ def clean_state():
 
     init_db()
     with SessionLocal() as db:
-        for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs", "market_snapshots", "llm_calls"):
+        for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs", "market_snapshots", "llm_calls", "ladder_scans"):
             db.execute(text(f"DELETE FROM {t}"))
         db.commit()
     agent.runner.running, agent.runner.current, agent.runner.idle_reason = False, None, None
-    agent._last_sweep = 0.0
+    import time
+
+    agent._last_sweep = time.time()  # no automatic startup sweep in tests (it would record snapshots/scans and hit the network); tests that need one set it to 0
     wallet_check._nonces.clear()
     yield

@@ -68,3 +68,9 @@ export interface PolymarketAccount {
   signer: string; account_wallet: string; source: "profile" | "settings"; same_as_signer: boolean;
   portfolio_value: number | null; open_positions: number; open_positions_more: boolean; has_activity: boolean;
 }
+
+export interface LadderBest { net: number; gross: number; fees: number; kind: string; end: string; event: string; easy: { id: string; question: string; ask: number }; hard: { id: string; question: string; bid: number } }
+export interface LadderStatus {
+  now: { markets: number; ladders: number; pairs: number; mid_violations: number; touch_violations: number; profitable: number; best_net: number | null; best: LadderBest[] };
+  history: { scans: number; pairs_checked: number; mid_violations: number; touch_violations: number; profitable: number; best_net_ever: number | null; since: string | null };
+}

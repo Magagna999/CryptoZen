@@ -52,3 +52,28 @@ outcome once the market resolves. Configure/inspect/export in **Settings -> Data
 Test it later (needs several hundred labelled snapshots, i.e. weeks of the app running):
 `python -m scripts.evaluate_forward cryptoscope_snapshots.csv` - tests the "trade against the market when the barrier model
 disagrees" lead at the REAL bid/ask (fees still excluded) with cluster-bootstrap intervals.
+
+## Cross-market consistency: strike ladders (2026-12-06)
+**Idea.** In one event, a harder strike can never be more likely than an easier one ("BTC above $95k" <= "above $90k"). If
+p_hard > p_easy, BUY YES(easy) + BUY NO(hard) pays >= $1 in *every* outcome and costs 1 - (p_hard - p_easy): an arbitrage that needs
+no forecast. (Verified on 14,467 real pairs: payoff >= 1 in 100% of resolutions.)
+
+**Historical result** (`python -m scripts.evaluate_ladders`; 17k threshold markets, 1.4k ladders, hourly prices <= 2h old):
+ladders are almost always coherent - any violation in 2.3% of adjacent pairs, > 1c in 0.2%, > 2c in 0.1% (15 pairs). Violations
+< 1c lose money after costs (-0.8c at a 1c half-spread, CI crosses 0 at 0.5c). The few large gaps (14-44c) were inspected one by one:
+they are **not tradable** - the hourly series has no bid/ask and for thin markets it is the midpoint of an almost empty book (e.g. SOL
+"above $100" at exactly 0.50 three days before expiry while "above $90" was at 0.06).
+
+**Live result with executable prices** (`python -m scripts.scan_ladders_live`): 756 open crypto markets, 37 ladders, 91 adjacent
+pairs: **0 incoherent even at the mid, 0 at the touch, 0 profitable after fees**; the closest pairs lose 0.6-1.8c per unit
+(the spread exceeds the gap). One snapshot proves little, so the app now scans every ladder at each recording cycle
+(`ladder_scans` table, Markets page card, `GET /api/ladders`) and raises one notification if a guaranteed-profit pair ever appears
+(with the reminder to verify depth). In a few weeks this gives the real frequency of such gaps.
+
+**Conclusion so far:** no evidence of an exploitable ladder arbitrage; market makers keep these ladders coherent.
+
+### Consequence for the earlier studies (important)
+`/prices-history` returns midpoints/last prices, so thin markets can carry **placeholder values** (0.50 for an empty book). In the
+barrier / spot / money-flow evaluations this adds noise to the *market* price, which would make a model look *better*, not worse.
+Those studies found no model gain, so their conclusion ("no edge vs the market price") is not weakened, but their absolute Brier
+numbers include this noise. Forward-recorded bid/ask snapshots are the clean data going forward.
