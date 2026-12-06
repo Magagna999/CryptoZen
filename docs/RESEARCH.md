@@ -1,0 +1,43 @@
+# Does anything beat the Polymarket price? (research log)
+
+Reproduce: `cd backend && pip install -r requirements-research.txt && python -m scripts.fetch_history --hourly && python -m scripts.fetch_trades && python -m scripts.check_data && python -m scripts.evaluate --max-age-h 3`
+Data lives in `data/` (git-ignored); provenance in `data/SOURCES.md`. Update later with `--update` (incremental, resumable).
+
+## Data (2026-12-06)
+| File | Content |
+|---|---|
+| `polymarket_resolved.jsonl` | 136,850 resolved binary crypto markets = **union** of two Gamma listings (they overlap by only ~4%, so neither alone is complete) |
+| `polymarket_prices_hourly.csv` | hourly YES price, last 9 days before scheduled end (~3.2M points). *Closed markets return no data for `interval=max&fidelity=60`; windowed `startTs/endTs` queries work, max ~400 points/response.* |
+| `polymarket_prices.csv` | daily history (21k markets) |
+| `polymarket_flow_hourly.csv` | trades from Data API `/v2/trades?condition=`, aggregated into hourly USD buckets by side/outcome, large trades, distinct wallets (last 5 days before end; resumable, ~8.9k markets with volume >= $100k) |
+| `candles_1h_*.csv` | Binance spot hourly candles, 6 assets, 2023-01 → now |
+
+## Method (what prevents fooling ourselves)
+* Decision time `T = scheduled end - horizon`; only markets still open at T; every feature uses data strictly before T.
+* **Time-ordered split** (first 60% train, last 40% test). Never random.
+* **Uncertainty by block bootstrap over clusters (asset x resolution day)**: ladder markets (BTC>90k, >95k, ...) are not independent.
+* **Freshness guard**: with daily prices (up to 36h old) a model that sees exact spot "beats" the stale price. This produced a fake +0.011 Brier gain; with prices <= 3h old the gain vanished. Use `--max-age-h 3`.
+* Unit tests for the parsing / barrier / flow code (`tests/test_research.py`); a timestamp-unit bug (pandas us vs ns) once silently produced nonsense and now trips an assertion.
+
+## Results (test period 2026-02 → 2026-12, prices <= 3h old)
+Brier gain vs the market price (positive = better), 95% CI:
+
+| Horizon | Barrier+spot model | Logistic (market+barrier+spot) | + money flow vs without |
+|---|---|---|---|
+| 1 day | +0.0010 [-0.0001, +0.0021] | +0.0002 [-0.0003, +0.0007] | +0.0004 [-0.0004, +0.0011] |
+| 3 days | -0.0002 [-0.0013, +0.0008] | +0.0000 [-0.0008, +0.0008] | +0.0003 [-0.0008, +0.0016] |
+| 7 days | -0.0008 [-0.0025, +0.0006] | +0.0008 [-0.0013, +0.0029] | too little data |
+
+**Conclusion: no evidence that spot price, a lognormal barrier model, or hourly money-flow add information beyond the
+market price.** Crypto-threshold markets look efficiently priced at these horizons.
+
+## Leads that are NOT edges (yet)
+* Selling YES (buying NO) when the recalibrated model sits >5pp below the market shows +4-6c gross per share at 1-3 days
+  (CI excludes 0), but: gross at mid, no spread/fees/slippage; several slices were inspected (multiple testing); it may
+  just be the known YES-overpricing / favourite-longshot bias. Needs executable prices and a pre-registered re-test on
+  fresh forward data.
+
+## Not yet tested
+* The LLM estimator (needs an Anthropic key, and only on markets resolved after the model's knowledge cutoff).
+* Non-price markets (regulation, launches, FDV) where an LLM + news could have an edge; no news data yet.
+* Real execution costs: historical order books do not exist in the API and must be recorded going forward.
