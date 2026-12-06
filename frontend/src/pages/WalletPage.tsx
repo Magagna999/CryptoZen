@@ -6,6 +6,7 @@ import { ago, num, short } from "../lib/format";
 import { useApi, useToast } from "../lib/hooks";
 import { EXPLORERS, TOKENS, erc20Abi, wagmiConfig } from "../lib/wagmi";
 import { useState } from "react";
+import { WalletTest } from "../components/WalletTest";
 
 export default function WalletPage() {
   const { address, isConnected, connector, status } = useAccount();
@@ -61,6 +62,7 @@ export default function WalletPage() {
               {!tokens.length && <tr><Td className="text-mute" >No tracked tokens on this network.</Td><Td /><Td /></tr>}
             </tbody></Table>)}
         </Card>
+        <WalletTest />
         <Card className="lg:col-span-3">
           <CardHeader title="Transaction history" sub="On-chain activity for the connected address" />
           {!isConnected ? <Empty title="Connect a wallet to see history" /> : (

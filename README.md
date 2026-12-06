@@ -41,7 +41,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
 1. **Markets** — live crypto markets appear immediately (no key needed).
 2. **Settings → Agent** — choose the AI provider (**DeepSeek** or **Anthropic Claude**) and paste its API key to enable AI estimates and the agent. The key is stored only in your local database. Without a key the AI
    pages say *unavailable*; nothing is simulated.
-3. **MetaMask Wallet** — connect MetaMask (switch to Polygon).
+3. **MetaMask Wallet** — connect MetaMask, then press **Run wallet test**: it checks browser, connection, network, balance reads, a no-gas signature and backend verification, and tells you where and why it stops.
 4. **Settings → Risk limits** — set the paper bankroll and limits.
 5. **AI Agent → Start**, or open any market → **Analyze with AI** / **Propose trade**.
 6. **Transactions** — review the risk checks and **Authorize with MetaMask**.
@@ -79,10 +79,11 @@ See [`docs/RESEARCH.md`](docs/RESEARCH.md): historical study (no edge found for 
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 48 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 60 tests, no network (mocked HTTP + fake WebSocket server)
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)
+cd frontend && node e2e/wallet-test.cjs              # E2E of the 'Test wallet' diagnostic (ok / rejected / not connected)
 ```
 
 ## Layout

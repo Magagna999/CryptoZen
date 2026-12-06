@@ -12,7 +12,7 @@ from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, P
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, decision, estimator, portfolio, risk, snapshots, transactions
+from .services import alerts, analytics, decision, estimator, portfolio, risk, snapshots, transactions, wallet_check
 
 router = APIRouter(prefix="/api")
 
@@ -371,6 +371,30 @@ def mark_read(db: Session = Depends(get_db)):
 
 
 # ------------------------------------------------------------------ wallet (public chain data only; no keys ever touch the backend)
+class WalletVerifyIn(BaseModel):
+    address: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+    nonce: str = Field(min_length=8, max_length=64)
+    issued_at: str = Field(max_length=64)
+    signature: str = Field(pattern=r"^0x[0-9a-fA-F]+$")
+
+
+@router.get("/wallet/challenge")
+def wallet_challenge(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), db: Session = Depends(get_db)):
+    return wallet_check.challenge(address, settings_store.load(db).wallet.default_chain_id)
+
+
+@router.post("/wallet/verify")
+def wallet_verify(body: WalletVerifyIn, db: Session = Depends(get_db)):
+    w = settings_store.load(db).wallet
+    try:
+        signer = wallet_check.verify(body.address, body.nonce, body.issued_at, body.signature, w.default_chain_id)
+    except wallet_check.CheckError as e:
+        raise HTTPException(e.status, str(e))
+    allowed = w.allowed_address
+    return {"ok": True, "signer": signer, "chain_id": w.default_chain_id,
+            "allowed_signer_ok": (not allowed) or allowed.lower() == signer.lower(), "allowed_signer": allowed or None}
+
+
 @router.get("/wallet/history")
 async def wallet_history(address: str = Query(pattern=r"^0x[0-9a-fA-F]{40}$"), chain_id: int = 137):
     if not env.etherscan_api_key:
