@@ -77,6 +77,15 @@ Preferences, limits and filters are edited in **Settings** and stored in the dat
 ## Research & data
 See [`docs/RESEARCH.md`](docs/RESEARCH.md): historical study (no edge found for spot/barrier/money-flow vs the Polymarket price on crypto-threshold markets), data download scripts, and the in-app **prospective recording** (Settings -> Data recording) that collects executable-price data for a proper forward test.
 
+## What the agent looks at, and how it saves tokens
+Markets are classified into three **strategy profiles** (Settings -> Agent): *Events & regulation* (LLM on, 1-365 days),
+*Price thresholds* and *Short up/down* (record data only, **no tokens**: the historical study found no edge there).
+Before any LLM call, a free planning step (`Agent -> Preview next cycle`) skips: record-only profiles, markets already held
+or with a pending proposal, markets whose risk room is used up, unchanged markets (re-asked only if the price moved >= 5 points
+or after 24h), further variants of an already-picked event/correlated group, recently failed calls (back-off), and
+everything beyond the **daily call budget** (default 100). If nothing can be traded (emergency stop, drawdown, max open
+positions, daily loss, no cash) the cycle makes zero calls. Every LLM call is logged. Data recording continues for all kinds.
+
 ## Money-management rules (all editable in Settings, enforced at proposal AND again at signature)
 | Rule | Default | Notes |
 |---|---|---|
@@ -99,7 +108,7 @@ In a future live mode exits would have to be proposed for your signature (live e
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 81 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 100 tests, no network (mocked HTTP + fake WebSocket server)
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)

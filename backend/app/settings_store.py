@@ -14,16 +14,33 @@ class WalletSettings(BaseModel):
 class AgentSettings(BaseModel):
     sizing_mode: str = Field("fixed", pattern="^(fixed|kelly)$")  # fixed stake until an edge is proven out-of-sample
     fixed_stake_usd: float = Field(15.0, gt=0)
-    provider: str = Field("anthropic", pattern="^(anthropic|deepseek)$")
+    provider: str = Field("deepseek", pattern="^(anthropic|deepseek)$")
     model: str = Field("", max_length=80)  # empty -> provider default
     thinking: bool = False  # DeepSeek thinking mode (slower, costlier); ignored by other providers
     interval_minutes: int = Field(15, ge=1, le=1440)
     markets_per_cycle: int = Field(5, ge=1, le=25)
-    reanalyze_after_minutes: int = Field(180, ge=5, le=10080)
+    reanalyze_after_minutes: int = Field(1440, ge=5, le=10080)  # re-ask at most this often even if nothing moved
+    reanalyze_min_move: float = Field(0.05, ge=0.0, le=0.5)  # ...or earlier if the market price moved this much since the last analysis
+    reanalyze_min_gap_minutes: int = Field(30, ge=1, le=1440)
+    daily_call_budget: int = Field(100, ge=0, le=100000)  # LLM calls per rolling 24h by the agent (0 = unlimited)
     min_edge: float = Field(0.05, ge=0.0, le=0.5)
     min_confidence: float = Field(0.5, ge=0.0, le=1.0)
     kelly_fraction: float = Field(0.25, gt=0.0, le=1.0)
     max_slippage: float = Field(0.03, ge=0.0, le=0.3)
+
+
+class ProfileSettings(BaseModel):
+    """One strategy profile = one kind of market. `use_llm` False means: record data only, never spend tokens."""
+    enabled: bool = True
+    use_llm: bool = True
+    min_days: float = Field(1.0, ge=0)
+    max_days: float = Field(365.0, gt=0)
+
+
+class Profiles(BaseModel):
+    events: ProfileSettings = ProfileSettings(enabled=True, use_llm=True, min_days=1, max_days=365)  # regulation, launches, company actions
+    price: ProfileSettings = ProfileSettings(enabled=True, use_llm=False, min_days=1, max_days=120)  # spot-price thresholds: no edge found
+    updown: ProfileSettings = ProfileSettings(enabled=True, use_llm=False, min_days=0, max_days=3)  # short up/down candles: record only
 
 
 class RiskSettings(BaseModel):
@@ -85,6 +102,7 @@ class Preferences(BaseModel):
 class AppSettings(BaseModel):
     wallet: WalletSettings = WalletSettings()
     agent: AgentSettings = AgentSettings()
+    profiles: Profiles = Profiles()
     risk: RiskSettings = RiskSettings()
     filters: MarketFilters = MarketFilters()
     notifications: NotificationSettings = NotificationSettings()

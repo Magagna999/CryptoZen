@@ -12,9 +12,13 @@ from sqlalchemy.orm import Session
 from .. import settings_store
 from ..config import env
 from ..db import SessionLocal
-from ..models import AgentLog, Decision, MarketSnapshot, Position
+from collections import Counter
+
+from ..marketdata.question import market_kind
+from ..models import AgentLog, Decision, LlmCall, MarketSnapshot, Position, Transaction
 from ..polymarket.service import markets
 from . import alerts, decision, estimator, exits, liquidity, portfolio, risk, snapshots, transactions
+from .groups import group_key
 
 log = logging.getLogger(__name__)
 
@@ -39,11 +43,20 @@ def agent_log(db: Session, msg: str, level="info"):
     db.commit()
 
 
-async def analyze_market(db: Session, m: dict) -> Decision:
+def calls_24h(db: Session) -> int:
+    return db.query(LlmCall).filter(LlmCall.ts >= datetime.now(timezone.utc) - timedelta(hours=24)).count()
+
+
+async def analyze_market(db: Session, m: dict, source: str = "manual") -> Decision:
     """Estimate, evaluate, risk-check and (if warranted) propose a transaction for one market."""
     cfg = settings_store.load(db)
     c = provider_cfg(db)
-    est = await estimator.estimate(m, c["key"], c["provider"], c["model"], c["thinking"])
+    call = LlmCall(market_id=m["id"], provider=c["provider"], model=c["model"] or estimator.model_for(c["provider"]), source=source, ok=False)
+    db.add(call)
+    db.commit()
+    est = await estimator.estimate(m, c["key"], c["provider"], c["model"], c["thinking"])  # raises -> call stays ok=False (it may still have cost tokens)
+    call.ok = True
+    db.commit()
     cash = portfolio.summary(db)["cash"]
     ev = decision.evaluate(m, est["probability"], est["confidence"], cfg, cash)
     d = Decision(market_id=m["id"], question=m["question"], p_model=est["probability"], p_market=m["yes_price"],
@@ -96,11 +109,14 @@ class AgentRunner:
         self.next_cycle_at: float | None = None
         self.cycles = 0
         self.last_error: str | None = None
+        self.idle_reason: str | None = None
+        self.last_skips: dict = {}
         self._task: asyncio.Task | None = None
 
     def state(self) -> dict:
         return {"running": self.running, "current": self.current, "last_cycle_at": self.last_cycle_at,
-                "next_cycle_at": self.next_cycle_at, "cycles": self.cycles, "last_error": self.last_error}
+                "next_cycle_at": self.next_cycle_at, "cycles": self.cycles, "last_error": self.last_error,
+                "idle_reason": self.idle_reason, "last_skips": self.last_skips}
 
     def start(self):
         if self.running:
@@ -138,32 +154,105 @@ class AgentRunner:
 
     async def cycle(self):
         with SessionLocal() as db:
-            cfg = settings_store.load(db)
-            if cfg.risk.emergency_stop:
-                agent_log(db, "Cycle skipped: emergency stop active", "warning")
-                return
-            if not estimator_status(db)["available"]:
-                agent_log(db, "Cycle skipped: no Anthropic API key configured", "warning")
-                raise RuntimeError("Estimator unavailable: add an API key in Settings → Agent")
             cache = await markets.refresh()
             if not cache.markets:
                 raise RuntimeError(f"No market data: {cache.error}")
-            recent = {d.market_id for d in db.query(Decision).filter(
-                Decision.created_at >= datetime.now(timezone.utc) - timedelta(minutes=cfg.agent.reanalyze_after_minutes)).all()}
-            cands = [m for m in sorted(cache.markets.values(), key=lambda x: -x["volume_24h"])
-                     if m["id"] not in recent and decision.passes_filters(m, cfg)[0]][: cfg.agent.markets_per_cycle]
-            agent_log(db, f"Cycle {self.cycles + 1}: {len(cands)} markets to analyse (of {len(cache.markets)} crypto markets)")
-            for m in cands:
+            if not estimator_status(db)["available"]:
+                agent_log(db, "Cycle skipped: no API key configured for the selected AI provider", "warning")
+                raise RuntimeError("Estimator unavailable: add an API key in Settings → Agent")
+            plan = plan_cycle(db)
+            self.idle_reason, self.last_skips = plan["idle_reason"], plan["skipped"]
+            self.last_cycle_at = time.time()
+            self.cycles += 1
+            if plan["idle_reason"]:
+                agent_log(db, f"Cycle {self.cycles}: no LLM calls - {plan['idle_reason']}")
+                return
+            sk = ", ".join(f"{v} {k}" for k, v in plan["skipped"].items() if v)
+            agent_log(db, f"Cycle {self.cycles}: analysing {len(plan['picks'])} of {plan['eligible']} eligible markets"
+                          f"{' (skipped: ' + sk + ')' if sk else ''}; calls 24h {plan['calls_24h']}/{plan['budget'] or '∞'}")
+            for m in plan["picks"]:
                 if not self.running:
                     break
                 self.current = {"market_id": m["id"], "question": m["question"], "since": time.time()}
                 try:
-                    d = await analyze_market(db, m)
+                    d = await analyze_market(db, m, "agent")
                     agent_log(db, f"{m['question'][:70]} → p={d.p_model:.2f} vs market {d.p_market:.2f}, {d.action} ({d.status})")
                 except Exception as e:
                     agent_log(db, f"Analysis failed for {m['question'][:60]}: {e}", "error")
-            self.current, self.last_cycle_at = None, time.time()
-            self.cycles += 1
+            self.current = None
+
+
+def plan_cycle(db: Session) -> dict:
+    """Decide WHICH markets the next cycle would send to the LLM - without calling it. Every skip saves tokens.
+
+    Skips: profiles with use_llm off, markets we already hold or have a pending proposal on, markets whose risk room
+    is already used up (asset / group / exposure ... caps), markets unchanged since their last analysis, further
+    strikes of an already-picked correlated group, and everything beyond the daily call budget.
+    """
+    cfg = settings_store.load(db)
+    a = cfg.agent
+    out = {"idle_reason": None, "picks": [], "skipped": Counter(), "eligible": 0, "eligible_by_kind": Counter(), "calls_24h": calls_24h(db),
+           "budget": a.daily_call_budget, "budget_left": None}
+    ok, why = risk.can_open_any(db)
+    if not ok:
+        out["idle_reason"] = why
+        return out
+    limit = a.markets_per_cycle
+    if a.daily_call_budget:
+        out["budget_left"] = max(0, a.daily_call_budget - out["calls_24h"])
+        if out["budget_left"] == 0:
+            out["idle_reason"] = f"daily budget of {a.daily_call_budget} LLM calls used up"
+            return out
+        limit = min(limit, out["budget_left"])
+    held = {p.market_id for p in db.query(Position).filter(Position.status == "open").all()}
+    held |= {t.market_id for t in db.query(Transaction).filter(Transaction.status.in_(("proposed", "awaiting_signature"))).all()}
+    last: dict[str, Decision] = {}
+    for d in db.query(Decision).filter(Decision.created_at >= datetime.now(timezone.utc) - timedelta(minutes=a.reanalyze_after_minutes)).order_by(Decision.created_at):
+        last[d.market_id] = d
+    now = datetime.now(timezone.utc)
+    # a call that FAILED stored no decision, so without this the same market would be retried (and billed) every cycle
+    failed = {c.market_id for c in db.query(LlmCall).filter(LlmCall.ok.is_(False), LlmCall.ts >= now - timedelta(minutes=max(a.reanalyze_min_gap_minutes, 60))).all()}
+    groups: set[str] = set()
+    for m in sorted(markets.cache.markets.values(), key=lambda x: -x["volume_24h"]):
+        ok, _ = decision.passes_filters(m, cfg)
+        if not ok:
+            continue
+        kind = market_kind(m)
+        out["eligible_by_kind"][kind] += 1
+        if not decision.uses_llm(m, cfg):
+            out["skipped"]["record-only profile"] += 1
+            continue
+        out["eligible"] += 1
+        if len(out["picks"]) >= limit:
+            continue
+        if m["id"] in held:
+            out["skipped"]["already held/pending"] += 1
+            continue
+        if m["id"] in failed:
+            out["skipped"]["recent failed call (backing off)"] += 1
+            continue
+        prev = last.get(m["id"])
+        if prev is not None:
+            age_min = (now - prev.created_at.astimezone(timezone.utc)).total_seconds() / 60
+            moved = abs(m["yes_price"] - prev.p_market) >= a.reanalyze_min_move and age_min >= a.reanalyze_min_gap_minutes
+            if not moved:  # within reanalyze_after_minutes (the query window) and the price has not moved enough
+                out["skipped"]["unchanged since last analysis"] += 1
+                continue
+        g = group_key(m)
+        if g in groups:
+            out["skipped"]["same correlated group as a pick"] += 1
+            continue
+        room = risk.size_room(db, m["id"], m, None)
+        room.pop("Book depth", None)  # depth is checked later (needs the order book)
+        limiting = min(room, key=room.get)
+        if room[limiting] < 1.0:
+            out["skipped"][f"no room ({limiting})"] += 1
+            continue
+        groups.add(g)
+        out["picks"].append(m)
+    out["skipped"] = dict(out["skipped"])
+    out["eligible_by_kind"] = dict(out["eligible_by_kind"])
+    return out
 
 
 runner = AgentRunner()
@@ -230,8 +319,15 @@ async def sweep_once(force: bool = False) -> int:
         if not cfg.enabled or (not force and time.time() - _last_sweep < cfg.interval_minutes * 60):
             return 0
         _last_sweep = time.time()
-        top = [m for m in sorted(markets.cache.markets.values(), key=lambda x: -x["volume_24h"])
-               if m["active"] and m["liquidity"] >= cfg.min_liquidity][: cfg.top_n]
+        by_kind: dict[str, list] = {"event": [], "price": [], "updown": []}
+        for m in sorted(markets.cache.markets.values(), key=lambda x: -x["volume_24h"]):
+            if m["active"] and m["liquidity"] >= cfg.min_liquidity:
+                by_kind[market_kind(m)].append(m)
+        top = []  # round-robin so rarely traded kinds (events) are recorded too, not drowned by price ladders
+        while len(top) < cfg.top_n and any(by_kind.values()):
+            for k in by_kind:
+                if by_kind[k] and len(top) < cfg.top_n:
+                    top.append(by_kind[k].pop(0))
         n = 0
         for m in top:
             try:

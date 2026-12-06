@@ -101,7 +101,7 @@ def exposure(db: Session) -> dict:
     for p_, v in zip(open_pos, views):
         gk = position_group(p_)
         groups[gk] = groups.get(gk, 0.0) + v["value"]
-        if not gk.startswith("m:"):
+        if not gk.startswith(("m:", "ev:")):
             assets[gk.split("|")[0]] = assets.get(gk.split("|")[0], 0.0) + v["value"]
     total = sum(v["value"] for v in views)
     by_market: dict[str, dict] = {}

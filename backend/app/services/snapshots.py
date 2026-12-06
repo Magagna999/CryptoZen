@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from ..marketdata.question import market_kind
 from ..marketdata.spot import SpotClient
 from ..models import MarketSnapshot
 from ..polymarket.service import markets
@@ -51,7 +52,7 @@ def flow_metrics(trades, yes_token: str, now_ts: float) -> dict:
 async def capture(db: Session, market: dict, trigger: str, decision_id: int | None = None) -> MarketSnapshot:
     errors: list[str] = []
     snap = MarketSnapshot(market_id=market["id"], question=market["question"], trigger=trigger, decision_id=decision_id,
-                          asset=(market.get("assets") or [None])[0], volume_24h=market["volume_24h"], liquidity=market["liquidity"],
+                          asset=(market.get("assets") or [None])[0], kind=market_kind(market), volume_24h=market["volume_24h"], liquidity=market["liquidity"],
                           end_date=datetime.fromisoformat(market["end_date"]) if market.get("end_date") else None,
                           yes_bid=market["yes_bid"], yes_ask=market["yes_ask"], yes_mid=market["yes_price"], spread=market["spread"])
     try:

@@ -54,7 +54,7 @@ def check(db: Session, market_id: str, size_usd: float, market: dict | None, dep
     conc = (in_market + size_usd) / equity * 100
     add("Market concentration", conc <= r.max_market_concentration_pct + 1e-9, f"{conc:.1f}% in this market vs limit {r.max_market_concentration_pct:.0f}%")
     grp = (in_group + size_usd) / equity * 100
-    label = gk.replace("|", " resolving ") if not gk.startswith("m:") else "this market only"
+    label = "this market only" if gk.startswith("m:") else (gk[3:] if gk.startswith("ev:") else gk.replace("|", " resolving "))
     add("Correlated group", grp <= r.max_group_pct + 1e-9, f"{grp:.1f}% in {label} vs limit {r.max_group_pct:.0f}%")
     asset = _asset_of(market)
     if asset:
@@ -77,3 +77,23 @@ def check(db: Session, market_id: str, size_usd: float, market: dict | None, dep
 
 def passed(checks: list[dict]) -> bool:
     return all(c["passed"] for c in checks)
+
+
+def can_open_any(db: Session) -> tuple[bool, str | None]:
+    """Cheap pre-check done BEFORE spending LLM tokens: is there any way a new position could be opened right now?"""
+    cfg = settings_store.load(db)
+    r = cfg.risk
+    s = portfolio.summary(db)
+    dd = portfolio.drawdown(db)
+    if r.emergency_stop:
+        return False, "emergency stop is active"
+    if dd["pct"] >= r.max_drawdown_pct:
+        return False, f"drawdown {dd['pct']:.1f}% reached the {r.max_drawdown_pct:.0f}% limit"
+    if s["open_positions"] >= r.max_open_positions:
+        return False, f"{s['open_positions']} open positions (limit {r.max_open_positions})"
+    if max(0.0, -s["daily_pnl"]) >= r.max_daily_loss_usd:
+        return False, "daily loss limit reached"
+    min_stake = cfg.agent.fixed_stake_usd if cfg.agent.sizing_mode == "fixed" else 1.0
+    if s["cash"] < min(min_stake, 1.0) or s["cash"] < 1.0:
+        return False, f"cash ${s['cash']:.2f} is below the minimum stake"
+    return True, None

@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { Checks } from "./Transactions";
 import { Async, Badge, Button, Card, CardBody, CardHeader, Empty, PageHeader, Table, Td, Th } from "../components/ui";
-import { ago, dateTime, pct, tone, usd } from "../lib/format";
+import { ago, cents, dateTime, pct, tone, usd } from "../lib/format";
 import { useAction, useApi, useToast } from "../lib/hooks";
-import type { AgentState, Decision, Tx } from "../lib/types";
+import type { AgentState, Decision, Plan, Tx } from "../lib/types";
 import { useState } from "react";
 
 interface Log { id: number; ts: string; level: string; message: string }
@@ -16,6 +16,8 @@ export default function Agent() {
   const logs = useApi<Log[]>("/agent/logs?limit=40");
   const props = useApi<Tx[]>("/transactions?status=proposed,awaiting_signature", { key: ["/transactions?status=proposed,awaiting_signature"] });
   const [open, setOpen] = useState<number | null>(null);
+  const [showPlan, setShowPlan] = useState(false);
+  const plan = useApi<Plan>("/agent/plan", { enabled: showPlan, live: false, key: ["plan", showPlan] });
   const { toast } = useToast();
   const start = useAction(() => api.post("/agent/start"), [["/agent"], ["/health"]], () => toast("Agent started", "success"));
   const stop = useAction(() => api.post("/agent/stop"), [["/agent"], ["/health"]], () => toast("Agent stopped", "info"));
@@ -37,6 +39,21 @@ export default function Agent() {
         <Card className="lg:col-span-2"><CardHeader ai title="Current analysis" />
           <CardBody>{a?.current ? <div><div className="font-medium">{a.current.question}</div><div className="mt-3 h-1 rounded bg-raised overflow-hidden"><div className="h-full w-1/3 bg-ai rounded animate-[shimmer_1.4s_infinite]" /></div><div className="text-mute text-[12px] mt-2">Started {ago(a.current.since)}</div></div> : <div className="text-mute">{a?.running ? "Waiting for the next cycle…" : "Agent is idle."}</div>}</CardBody></Card>
       </div>
+      <Card className="mb-5">
+        <CardHeader ai title="Next cycle — what would be analyzed" sub="A free dry run: no tokens are spent. Everything that cannot become a trade is skipped before the AI is called."
+          right={<><Badge tone={a?.usage && a.usage.budget && a.usage.calls_24h >= a.usage.budget ? "neg" : "mute"}>{a?.usage ? `${a.usage.calls_24h} / ${a.usage.budget || "∞"} AI calls (24h)` : "…"}</Badge>
+            <Button size="sm" loading={plan.isFetching} onClick={() => { setShowPlan(true); plan.refetch(); }}>Preview next cycle</Button></>} />
+        <CardBody>
+          {a?.idle_reason && <div className="rounded-xl border border-warn/30 bg-warn/8 p-3 text-[12.5px] mb-3">Last cycle made <b>no AI calls</b>: {a.idle_reason}.</div>}
+          {!showPlan ? <div className="text-mute text-[12.5px]">Press “Preview next cycle” to see which markets would be sent to the AI and why the others are skipped.</div> : plan.error ? <div className="text-neg text-[12.5px]">{plan.error.message}</div> : !plan.data ? <div className="text-mute">Loading…</div> : (
+            <div className="space-y-4">
+              {plan.data.idle_reason && <div className="rounded-xl border border-warn/30 bg-warn/8 p-3 text-[12.5px]">No AI calls would be made: <b>{plan.data.idle_reason}</b>.</div>}
+              <div className="flex flex-wrap gap-2 text-[12px]">{Object.entries(plan.data.eligible_by_kind).map(([k, n]) => <Badge key={k} tone={k === "event" ? "ai" : "mute"}>{k}: {n} tradable</Badge>)}<Badge tone="ai">{plan.data.picks.length} would be analyzed</Badge></div>
+              {plan.data.picks.length > 0 && <Table><thead><tr><Th>Would analyze</Th><Th>Kind</Th><Th right>YES</Th><Th right>24h volume</Th></tr></thead><tbody>{plan.data.picks.map((m) => <tr key={m.id}><Td className="max-w-[460px] truncate">{m.question}</Td><Td><Badge tone={m.kind === "event" ? "ai" : "mute"}>{m.kind}</Badge></Td><Td right mono>{cents(m.yes_price)}</Td><Td right mono>{usd(m.volume_24h, 0)}</Td></tr>)}</tbody></Table>}
+              {Object.keys(plan.data.skipped).length > 0 && <div><div className="label mb-1.5">Skipped (tokens saved)</div><div className="grid sm:grid-cols-2 gap-1.5">{Object.entries(plan.data.skipped).map(([why, n]) => <div key={why} className="flex justify-between rounded-lg bg-raised/60 px-3 py-1.5 text-[12.5px]"><span className="text-mute">{why}</span><span className="num">{n}</span></div>)}</div></div>}
+            </div>)}
+        </CardBody>
+      </Card>
       <div className="grid xl:grid-cols-5 gap-5">
         <Card className="xl:col-span-3"><CardHeader title="Decision history" />
           <Async q={dec} empty={{ when: (d) => !d.length, node: <Empty icon={<Bot size={20} />} title="No decisions recorded" sub="Decisions appear after the agent (or a manual “Analyze with AI”) evaluates a market." /> }}>

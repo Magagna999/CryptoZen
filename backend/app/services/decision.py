@@ -2,10 +2,12 @@
 from datetime import datetime, timezone
 
 from ..settings_store import AppSettings
+from ..marketdata.question import market_kind
 from . import fees
 
 
 def passes_filters(m: dict, cfg: AppSettings) -> tuple[bool, str]:
+    """Is this market tradable and inside an enabled strategy profile's horizon?  (profile `use_llm` is checked separately)"""
     f = cfg.filters
     if not m["active"] or not m["accepting_orders"] or not m["enable_order_book"]:
         return False, "market not tradable"
@@ -15,14 +17,22 @@ def passes_filters(m: dict, cfg: AppSettings) -> tuple[bool, str]:
         return False, f"volume {m['volume']:.0f} < {f.min_volume:.0f}"
     if m["spread"] > f.max_spread:
         return False, f"spread {m['spread']:.3f} > {f.max_spread:.3f}"
+    kind = market_kind(m)
+    prof = getattr(cfg.profiles, {"event": "events", "price": "price", "updown": "updown"}[kind])
+    if not prof.enabled:
+        return False, f"profile '{kind}' is off"
     if m["end_date"]:
         days = (datetime.fromisoformat(m["end_date"]) - datetime.now(timezone.utc)).total_seconds() / 86400
-        if days < f.min_days_to_resolution or days > f.max_days_to_resolution:
-            return False, f"resolves in {days:.1f}d (allowed {f.min_days_to_resolution:g}-{f.max_days_to_resolution:g}d)"
+        if days < prof.min_days or days > prof.max_days:
+            return False, f"resolves in {days:.1f}d (profile '{kind}' allows {prof.min_days:g}-{prof.max_days:g}d)"
     kws = [k.strip().lower() for k in f.keywords.split(",") if k.strip()]
     if kws and not any(k in m["question"].lower() for k in kws):
         return False, "no keyword match"
     return True, ""
+
+
+def uses_llm(m: dict, cfg: AppSettings) -> bool:
+    return getattr(cfg.profiles, {"event": "events", "price": "price", "updown": "updown"}[market_kind(m)]).use_llm
 
 
 def evaluate(m: dict, p_model: float, confidence: float, cfg: AppSettings, cash: float) -> dict:

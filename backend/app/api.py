@@ -204,7 +204,17 @@ async def close_position(pid: int, db: Session = Depends(get_db)):
 def agent_state(db: Session = Depends(get_db)):
     cfg = settings_store.load(db)
     return {**agent_svc.runner.state(), "estimator": agent_svc.estimator_status(db), "config": cfg.agent.model_dump(),
+            "usage": {"calls_24h": agent_svc.calls_24h(db), "budget": cfg.agent.daily_call_budget},
             "emergency_stop": cfg.risk.emergency_stop}
+
+
+@router.get("/agent/plan")
+async def agent_plan(db: Session = Depends(get_db)):
+    """Dry run of the next cycle: which markets WOULD be sent to the LLM and why others are skipped. Costs no tokens."""
+    await markets.refresh()
+    p = agent_svc.plan_cycle(db)
+    return {**p, "picks": [{"id": m["id"], "question": m["question"], "kind": agent_svc.market_kind(m), "yes_price": m["yes_price"],
+                            "end_date": m["end_date"], "volume_24h": m["volume_24h"]} for m in p["picks"]]}
 
 
 @router.post("/agent/start")
@@ -442,7 +452,7 @@ def recording_export(db: Session = Depends(get_db)):
 
     from fastapi.responses import Response
 
-    cols = ["id", "ts", "market_id", "question", "asset", "trigger", "decision_id", "yes_bid", "yes_ask", "yes_mid", "spread",
+    cols = ["id", "ts", "market_id", "question", "asset", "kind", "trigger", "decision_id", "yes_bid", "yes_ask", "yes_mid", "spread",
             "bid_depth_5c_usd", "ask_depth_5c_usd", "imbalance", "last_trade_price", "volume_24h", "liquidity", "end_date", "resolved_yes"]
     flow_k = ["n_1h", "signed_usd_1h", "gross_usd_1h", "n_24h", "signed_usd_24h", "gross_usd_24h", "big_usd_24h", "truncated"]
     spot_k = ["symbol", "price", "ret_24h", "ret_7d", "vol_ann"]

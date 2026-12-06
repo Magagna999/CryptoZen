@@ -25,30 +25,11 @@ import pandas as pd
 from scipy.stats import norm
 from sklearn.linear_model import LogisticRegression
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.marketdata.question import parse_question  # noqa: E402,F401  (shared with the app)
+
 SYMBOL = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT", "XRP": "XRPUSDT", "DOGE": "DOGEUSDT", "BNB": "BNBUSDT"}
 rng = np.random.default_rng(7)
-
-
-def parse_question(q: str):
-    """-> (kind, strike) for price-threshold markets, else (None, None)."""
-    ql = q.lower().replace(",", "")
-    m = re.search(r"\$\s*([\d\.]+)\s*([km]?)\b", ql)
-    if not m or "between" in ql or "up or down" in ql:
-        return None, None
-    try:
-        k = float(m.group(1).rstrip("."))
-    except ValueError:
-        return None, None
-    k *= {"k": 1e3, "m": 1e6}.get(m.group(2), 1)
-    if re.search(r"\b(above|greater than|over|higher than)\b", ql):
-        return "above", k
-    if re.search(r"\b(below|less than|under|lower than)\b", ql):
-        return "below", k
-    if re.search(r"\b(reach|hit)\b", ql):
-        return "touch_up", k
-    if re.search(r"\b(dip|fall|drop)\b", ql):
-        return "touch_down", k
-    return None, None
 
 
 def barrier_prob(kind, S, K, sigma, tau):

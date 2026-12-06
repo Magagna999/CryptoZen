@@ -92,8 +92,10 @@ def test_provider_selection_via_settings_and_api():
         db.commit()
     with TestClient(app) as c:
         st = c.get("/api/settings").json()
-        assert st["agent"]["provider"] == "anthropic" and st["secrets"] == {"anthropic_configured": False, "deepseek_configured": False}
-        st["agent"].update(provider="deepseek", model="", thinking=False)
+        assert st["agent"]["provider"] == "deepseek" and st["secrets"] == {"anthropic_configured": False, "deepseek_configured": False}
+        st["agent"].update(provider="anthropic", model="", thinking=False)
+        assert c.put("/api/settings", json=st).json()["agent"]["provider"] == "anthropic"
+        st["agent"].update(provider="deepseek")
         assert c.put("/api/settings", json=st).json()["agent"]["provider"] == "deepseek"
         assert c.get("/api/health").json()["estimator"]["model"] == "deepseek-flash"
         assert c.post("/api/agent/start").status_code == 409  # no key yet -> clear refusal

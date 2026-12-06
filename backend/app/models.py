@@ -148,3 +148,17 @@ class MarketSnapshot(Base):
     spot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     errors: Mapped[list] = mapped_column(JSON, default=list)
     resolved_yes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(8), nullable=True)  # event / price / updown
+
+
+class LlmCall(Base):
+    """Every LLM call the app makes (for the daily budget and a cost view)."""
+
+    __tablename__ = "llm_calls"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    market_id: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(80), default="")
+    source: Mapped[str] = mapped_column(String(8), default="agent")  # agent / manual
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)

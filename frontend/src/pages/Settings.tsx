@@ -10,9 +10,10 @@ interface Rec { enabled: boolean; interval_minutes: number; top_n: number; snaps
 type Rule = { min?: number; max?: number; int?: boolean; gt?: number };
 const RULES: Record<string, Rule> = {
   "agent.interval_minutes": { min: 1, max: 1440, int: true }, "agent.markets_per_cycle": { min: 1, max: 25, int: true }, "agent.reanalyze_after_minutes": { min: 5, max: 10080, int: true },
-  "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.fixed_stake_usd": { gt: 0 }, "agent.max_slippage": { min: 0, max: 0.3 },
+  "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.fixed_stake_usd": { gt: 0 }, "agent.daily_call_budget": { min: 0, int: true }, "agent.reanalyze_min_move": { min: 0, max: 0.5 }, "agent.reanalyze_min_gap_minutes": { min: 1, int: true },
+  "profiles.events.min_days": { min: 0 }, "profiles.events.max_days": { gt: 0 }, "profiles.price.min_days": { min: 0 }, "profiles.price.max_days": { gt: 0 }, "profiles.updown.min_days": { min: 0 }, "profiles.updown.max_days": { gt: 0 }, "agent.max_slippage": { min: 0, max: 0.3 },
   "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true }, "risk.max_group_pct": { gt: 0, max: 100 }, "risk.max_asset_pct": { gt: 0, max: 100 }, "exits.stop_loss_pct": { min: 0, max: 100 }, "exits.take_profit_pct": { min: 0 }, "exits.pre_resolution_hours": { min: 0 }, "risk.max_depth_pct": { gt: 0, max: 100 }, "risk.max_drawdown_pct": { gt: 0, max: 100 },
-  "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, "filters.min_days_to_resolution": { min: 0 }, "filters.max_days_to_resolution": { gt: 0 },
+  "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, 
   "recording.interval_minutes": { min: 5, max: 1440, int: true }, "recording.top_n": { min: 1, max: 100, int: true }, "recording.min_liquidity": { min: 0 },
   "preferences.refresh_seconds": { min: 5, max: 300, int: true }, "preferences.currency_decimals": { min: 0, max: 4, int: true },
 };
@@ -41,8 +42,15 @@ export default function SettingsPage() {
   const save = useAction((v: Settings) => api.put<Settings>("/settings", v), [["/settings"], ["/health"], ["/risk"], ["/portfolio"]], (r) => { setS(r); setTheme(r.preferences.theme); toast("Settings saved", "success"); });
   const saveKey = useAction((v: { provider: string; value: string }) => api.put(`/settings/secret/${v.provider}`, { value: v.value }), [["/settings"], ["/health"], ["/agent"]], () => { setKey(""); toast("API key stored locally", "success"); });
 
-  const set = (path: string, v: unknown) => setS((cur) => { if (!cur) return cur; const [a, b] = path.split("."); return { ...cur, [a]: { ...(cur as any)[a], [b]: v } } as Settings; });
-  const get = (path: string) => { const [a, b] = path.split("."); return (s as any)?.[a]?.[b]; };
+  const set = (path: string, v: unknown) => setS((cur) => {
+    if (!cur) return cur;
+    const next: any = structuredClone(cur), parts = path.split(".");
+    let o = next;
+    for (const p of parts.slice(0, -1)) o = o[p];
+    o[parts[parts.length - 1]] = v;
+    return next as Settings;
+  });
+  const get = (path: string) => path.split(".").reduce((o: any, k) => o?.[k], s);
   const num = (path: string, label: string, hint?: string, step = "any") => (
     <Field label={label} hint={hint} error={validate(path, get(path))}>
       <Input type="number" step={step} value={get(path) ?? ""} onChange={(e) => set(path, e.target.value === "" ? "" : Number(e.target.value))} />
@@ -88,7 +96,10 @@ export default function SettingsPage() {
             <Card><CardHeader ai title="Agent configuration" /><CardBody className="grid md:grid-cols-3 gap-5">
               {num("agent.interval_minutes", "Cycle interval (min)", "How often the agent runs", "1")}
               {num("agent.markets_per_cycle", "Markets per cycle", "Each costs one LLM call", "1")}
-              {num("agent.reanalyze_after_minutes", "Re-analyze after (min)", undefined, "1")}
+              {num("agent.reanalyze_after_minutes", "Re-analyze at most after (min)", "Even if the price did not move", "60")}
+              {num("agent.reanalyze_min_move", "…or sooner if the price moved by", "0.05 = 5 points since the last analysis", "0.01")}
+              {num("agent.reanalyze_min_gap_minutes", "Minimum gap between analyses (min)", undefined, "5")}
+              {num("agent.daily_call_budget", "Daily LLM call budget", "Per rolling 24h; 0 = unlimited", "10")}
               <Field label="Stake sizing" hint={s.agent.sizing_mode === "fixed" ? "Recommended until an edge is proven out-of-sample" : "Kelly trusts the model's edge and confidence — risky while uncalibrated"}>
                 <Select value={s.agent.sizing_mode} onChange={(e) => set("agent.sizing_mode", e.target.value)}><option value="fixed">Fixed stake (recommended)</option><option value="kelly">Fractional Kelly</option></Select>
               </Field>
@@ -97,6 +108,18 @@ export default function SettingsPage() {
               {num("agent.min_confidence", "Minimum confidence", "0–1", "0.05")}
               {num("agent.max_slippage", "Max slippage", "Fill vs. limit price", "0.005")}
             </CardBody></Card>
+            <Card>
+              <CardHeader title="Strategy profiles" sub="What the agent looks at, per kind of market. A profile with “Analyze with AI” off only records data and never spends tokens. Price markets are off by default: the historical study found no edge there." />
+              <CardBody className="space-y-5">
+                {([["events", "Events & regulation", "Regulation, launches, valuations, company actions. Weeks to months. The only kind where an LLM with news could plausibly help."], ["price", "Price thresholds", "“Will BTC dip to $X / be above $Y”. Efficiently priced in our tests; LLMs lack live spot data."], ["updown", "Short up/down", "5–15 minute candles. Pure noise for an LLM: record only."]] as const).map(([k, title, sub]) => (
+                  <div key={k} className="rounded-xl bg-raised/50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3"><div><div className="font-medium">{title}</div><div className="text-mute text-[12px] max-w-xl">{sub}</div></div>
+                      <div className="flex items-center gap-6"><label className="flex items-center gap-2 text-[12.5px]"><Switch label={`${title} enabled`} checked={!!get(`profiles.${k}.enabled`)} onChange={(v) => set(`profiles.${k}.enabled`, v)} />Enabled</label>
+                        <label className="flex items-center gap-2 text-[12.5px]"><Switch label={`${title} use AI`} checked={!!get(`profiles.${k}.use_llm`)} onChange={(v) => set(`profiles.${k}.use_llm`, v)} /><span className={get(`profiles.${k}.use_llm`) ? "text-ai" : "text-mute"}>Analyze with AI (tokens)</span></label></div></div>
+                    <div className="grid grid-cols-2 gap-5 mt-3 max-w-md">{num(`profiles.${k}.min_days`, "From (days to resolution)", undefined, "1")}{num(`profiles.${k}.max_days`, "To (days)", undefined, "1")}</div>
+                  </div>))}
+              </CardBody>
+            </Card>
             <Card>
               {(() => {
                 const prov = s.agent.provider;
@@ -153,12 +176,10 @@ export default function SettingsPage() {
           )}
 
           {sec === "filters" && (
-            <Card><CardHeader title="Market filters" sub="Markets the agent is allowed to analyze" /><CardBody className="grid md:grid-cols-3 gap-5">
+            <Card><CardHeader title="Market filters" sub="Tradability filters applied to every profile (the horizon is set per profile in the Agent tab)" /><CardBody className="grid md:grid-cols-3 gap-5">
               {num("filters.min_liquidity", "Min liquidity (USD)")}
               {num("filters.min_volume", "Min total volume (USD)")}
               {num("filters.max_spread", "Max spread", "0.05 = 5¢", "0.01")}
-              {num("filters.min_days_to_resolution", "Min days to resolution")}
-              {num("filters.max_days_to_resolution", "Max days to resolution")}
               <Field label="Keywords (optional)" hint="Comma-separated; market must contain one">
                 <Input className="font-sans" placeholder="bitcoin, ethereum" value={s.filters.keywords} onChange={(e) => set("filters.keywords", e.target.value)} />
               </Field>
