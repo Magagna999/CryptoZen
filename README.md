@@ -37,6 +37,22 @@ cd ../frontend && npm install && npm run build
 cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
 ```
 
+## If it does not start
+Run the built-in diagnosis and read the output (it also tells you what to send when asking for help):
+```bash
+./start.sh --check        # Windows:  start.bat check
+```
+| Symptom | Cause / fix |
+|---|---|
+| Only a `README.md`, no `backend/` folder | You are on `main`, which holds no code. Use the feature branch: `git checkout claude/kind-dirac-p026fb` (or clone with `-b claude/kind-dirac-p026fb`) |
+| `Python 3.11+ required` | Install Python 3.11-3.13 (Windows: tick "Add python.exe to PATH"). Very new versions (3.14) may lack prebuilt packages |
+| `Node.js 18+` missing | Install from https://nodejs.org |
+| `port 8000 is already in use` | `PORT=8001 ./start.sh` (Windows: `set PORT_OVERRIDE=8001 & start.bat`) |
+| Windows window closes instantly | Use the updated `start.bat` (stays open); or run it from a Command Prompt |
+| `pip` build error (C++/Rust compiler) | A dependency has no wheel for your Python version: use Python 3.12 or 3.13 |
+| Page opens but "Backend offline" | The server stopped: read the terminal; check `http://localhost:8000/api/health` |
+| Markets empty / "Polymarket" red | No internet, VPN or firewall blocking `gamma-api.polymarket.com`; the page shows the error |
+
 ## First-run checklist (all in the UI)
 1. **Markets** — live crypto markets appear immediately (no key needed).
 2. **Settings → Agent** — choose the AI provider (**DeepSeek** or **Anthropic Claude**) and paste its API key to enable AI estimates and the agent. The key is stored only in your local database. Without a key the AI
