@@ -91,6 +91,7 @@ class Position(Base):
     mode: Mapped[str] = mapped_column(String(8), default="paper")
     group_key: Mapped[str | None] = mapped_column(String(80), nullable=True)  # correlation group: asset|resolution day
     fee_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class Alert(Base):

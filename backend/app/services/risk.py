@@ -16,6 +16,14 @@ def _context(db: Session, market_id: str, market: dict | None):
     return cfg, s, exp, equity, in_market, gk, in_group
 
 
+def _asset_of(market: dict | None) -> str | None:
+    return (market.get("assets") or [None])[0] if market else None
+
+
+def _in_asset(exp: dict, asset: str | None) -> float:
+    return next((a["value"] for a in exp["by_asset"] if a["asset"] == asset), 0.0) if asset else 0.0
+
+
 def size_room(db: Session, market_id: str, market: dict | None, depth_usd: float | None) -> dict[str, float]:
     """USD still allowed by each size-based rule (used to clamp an agent proposal instead of just rejecting it)."""
     cfg, s, exp, equity, in_market, _, in_group = _context(db, market_id, market)
@@ -24,6 +32,7 @@ def size_room(db: Session, market_id: str, market: dict | None, depth_usd: float
             "Total exposure": r.max_exposure_pct / 100 * equity - exp["total"],
             "Market concentration": r.max_market_concentration_pct / 100 * equity - in_market,
             "Correlated group": r.max_group_pct / 100 * equity - in_group,
+            "Asset exposure": (r.max_asset_pct / 100 * equity - _in_asset(exp, _asset_of(market))) if _asset_of(market) else float("inf"),
             "Book depth": (r.max_depth_pct / 100 * depth_usd) if depth_usd is not None else 0.0}
 
 
@@ -47,6 +56,10 @@ def check(db: Session, market_id: str, size_usd: float, market: dict | None, dep
     grp = (in_group + size_usd) / equity * 100
     label = gk.replace("|", " resolving ") if not gk.startswith("m:") else "this market only"
     add("Correlated group", grp <= r.max_group_pct + 1e-9, f"{grp:.1f}% in {label} vs limit {r.max_group_pct:.0f}%")
+    asset = _asset_of(market)
+    if asset:
+        a_pct = (_in_asset(exp, asset) + size_usd) / equity * 100
+        add("Asset exposure", a_pct <= r.max_asset_pct + 1e-9, f"{a_pct:.1f}% in {asset} (all dates) vs limit {r.max_asset_pct:.0f}%")
     if check_depth:
         if depth_usd is None:
             add("Book depth", False, "Order book unavailable — cannot verify liquidity")

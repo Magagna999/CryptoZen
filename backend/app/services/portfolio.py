@@ -32,7 +32,7 @@ def position_view(pos: Position) -> dict:
         "pnl": pnl, "pnl_pct": (pnl / pos.cost * 100) if pos.cost else 0.0, "status": pos.status,
         "opened_at": pos.opened_at.isoformat(), "closed_at": pos.closed_at.isoformat() if pos.closed_at else None,
         "market_end": pos.market_end.isoformat() if pos.market_end else None, "mode": pos.mode,
-        "stale": market is None and pos.status == "open",
+        "stale": market is None and pos.status == "open", "exit_reason": pos.exit_reason,
     }
 
 
@@ -97,14 +97,19 @@ def exposure(db: Session) -> dict:
     open_pos = db.query(Position).filter(Position.status == "open").all()
     views = [position_view(p) for p in open_pos]
     groups: dict[str, float] = {}
+    assets: dict[str, float] = {}
     for p_, v in zip(open_pos, views):
-        groups[position_group(p_)] = groups.get(position_group(p_), 0.0) + v["value"]
+        gk = position_group(p_)
+        groups[gk] = groups.get(gk, 0.0) + v["value"]
+        if not gk.startswith("m:"):
+            assets[gk.split("|")[0]] = assets.get(gk.split("|")[0], 0.0) + v["value"]
     total = sum(v["value"] for v in views)
     by_market: dict[str, dict] = {}
     for v in views:
         e = by_market.setdefault(v["market_id"], {"market_id": v["market_id"], "question": v["question"], "value": 0.0})
         e["value"] += v["value"]
-    return {"total": total, "by_group": sorted(({"group": k, "value": v} for k, v in groups.items()), key=lambda x: -x["value"]),
+    return {"total": total, "by_asset": sorted(({"asset": k, "value": v} for k, v in assets.items()), key=lambda x: -x["value"]),
+            "by_group": sorted(({"group": k, "value": v} for k, v in groups.items()), key=lambda x: -x["value"]),
             "by_market": sorted(by_market.values(), key=lambda x: -x["value"]),
             "by_side": {"YES": sum(v["value"] for v in views if v["outcome"] == "YES"),
                         "NO": sum(v["value"] for v in views if v["outcome"] == "NO")}}

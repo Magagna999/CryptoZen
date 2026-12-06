@@ -86,14 +86,20 @@ See [`docs/RESEARCH.md`](docs/RESEARCH.md): historical study (no edge found for 
 | Total exposure / single market | 50% / 25% of equity | |
 | **Correlated group** | **10%** | same asset + same resolution day (BTC>90k, >95k...) counts as one bet |
 | **Book depth** | **10%** | order size vs. depth within 5c of the touch; unknown depth = no trade |
+| **Asset, all dates** | **25%** | total exposure to one asset across every resolution day (BTC Dec + BTC Jan) |
 | **Drawdown** | **15%** from peak | reaching it engages the emergency stop **automatically** and stops the agent |
 | Open positions / daily loss | 10 / $100 | |
-The agent clamps its stake to the smallest remaining room instead of just being rejected. Known gap: groups are per exact
-resolution day, so BTC bets resolving on different days are only limited by the exposure/concentration caps.
+The agent clamps its stake to the smallest remaining room instead of just being rejected.
+
+**Automatic exits** (paper mode, Settings -> Risk limits): stop-loss 50% of cost, take-profit (off), and closing *losing*
+positions 12h before resolution. Triggers use the mid price (a wide spread alone never fires); the exit executes at the bid
+minus the taker fee, is logged with its reason and notified. Exits also run during an emergency stop. In a binary market the
+price can jump to 0 or 1, so a stop cannot guarantee a maximum loss, and no research here shows that stops add value.
+In a future live mode exits would have to be proposed for your signature (live execution is not implemented).
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 73 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 81 tests, no network (mocked HTTP + fake WebSocket server)
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)

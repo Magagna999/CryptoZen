@@ -27,7 +27,7 @@ export interface Portfolio {
 }
 export interface Position {
   id: number; market_id: string; question: string; outcome: string; shares: number; avg_price: number; cost: number; price: number;
-  value: number; pnl: number; pnl_pct: number; status: string; opened_at: string; closed_at: string | null; stale: boolean;
+  value: number; pnl: number; pnl_pct: number; status: string; opened_at: string; closed_at: string | null; stale: boolean; exit_reason: string | null;
 }
 export interface AgentState {
   running: boolean; current: { market_id: string; question: string; since: number } | null; last_cycle_at: number | null;
@@ -47,9 +47,10 @@ export interface Alert { id: number; created_at: string; severity: "info" | "war
 export interface Settings {
   wallet: { allowed_address: string; default_chain_id: number; execution_mode: "paper" | "live" };
   agent: { sizing_mode: "fixed" | "kelly"; fixed_stake_usd: number; provider: "anthropic" | "deepseek"; model: string; thinking: boolean; interval_minutes: number; markets_per_cycle: number; reanalyze_after_minutes: number; min_edge: number; min_confidence: number; kelly_fraction: number; max_slippage: number };
-  risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; max_group_pct: number; max_depth_pct: number; max_drawdown_pct: number; emergency_stop: boolean };
+  risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; max_group_pct: number; max_asset_pct: number; max_depth_pct: number; max_drawdown_pct: number; emergency_stop: boolean };
   filters: { min_liquidity: number; min_volume: number; max_spread: number; min_days_to_resolution: number; max_days_to_resolution: number; keywords: string };
   notifications: { in_app: boolean; browser: boolean; min_severity: string; on_proposal: boolean; on_risk: boolean; on_transaction: boolean };
+  exits: { enabled: boolean; stop_loss_pct: number; take_profit_pct: number; pre_resolution_hours: number };
   recording: { enabled: boolean; interval_minutes: number; top_n: number; min_liquidity: number };
   preferences: { theme: "dark" | "light"; refresh_seconds: number; currency_decimals: number; compact_numbers: boolean };
   secrets?: { anthropic_configured: boolean; deepseek_configured: boolean };

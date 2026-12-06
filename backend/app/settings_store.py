@@ -34,6 +34,7 @@ class RiskSettings(BaseModel):
     max_market_concentration_pct: float = Field(25.0, gt=0, le=100)
     max_open_positions: int = Field(10, ge=1, le=200)
     max_group_pct: float = Field(10.0, gt=0, le=100)  # correlated bets (same asset, same resolution day) count as ONE
+    max_asset_pct: float = Field(25.0, gt=0, le=100)  # total exposure to one asset across ALL resolution days (BTC Dec + BTC Jan...)
     max_depth_pct: float = Field(10.0, gt=0, le=100)  # order size as % of book depth within 5c on the side taken
     max_drawdown_pct: float = Field(15.0, gt=0, le=100)  # from peak equity; reaching it engages the emergency stop automatically
     emergency_stop: bool = False
@@ -57,6 +58,15 @@ class NotificationSettings(BaseModel):
     on_transaction: bool = True
 
 
+class ExitSettings(BaseModel):
+    """Automatic exits (paper mode). Triggers use the MID price (a wide spread alone must not stop you out);
+    the exit is executed at the bid, minus the taker fee. 0 disables a rule."""
+    enabled: bool = True
+    stop_loss_pct: float = Field(50.0, ge=0, le=100)  # close if the position lost this % of its cost
+    take_profit_pct: float = Field(0.0, ge=0)  # close if it gained this % of its cost (off by default)
+    pre_resolution_hours: float = Field(12.0, ge=0)  # inside this window before resolution, close positions that are losing
+
+
 class RecordingSettings(BaseModel):
     """Prospective data recording (order book, flow, spot) for honest future testing."""
     enabled: bool = True
@@ -78,6 +88,7 @@ class AppSettings(BaseModel):
     risk: RiskSettings = RiskSettings()
     filters: MarketFilters = MarketFilters()
     notifications: NotificationSettings = NotificationSettings()
+    exits: ExitSettings = ExitSettings()
     recording: RecordingSettings = RecordingSettings()
     preferences: Preferences = Preferences()
 

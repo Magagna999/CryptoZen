@@ -14,7 +14,7 @@ from ..config import env
 from ..db import SessionLocal
 from ..models import AgentLog, Decision, MarketSnapshot, Position
 from ..polymarket.service import markets
-from . import alerts, decision, estimator, liquidity, portfolio, risk, snapshots, transactions
+from . import alerts, decision, estimator, exits, liquidity, portfolio, risk, snapshots, transactions
 
 log = logging.getLogger(__name__)
 
@@ -189,6 +189,7 @@ async def sync_once():
             if m:
                 p.last_price = m["yes_price"] if p.outcome == "YES" else m["no_price"]
         db.commit()
+        exits.run_exits(db, markets.cache.markets)  # risk-reducing, so it also runs during an emergency stop
         portfolio.take_snapshot(db)
         s = portfolio.summary(db)
         cfg = settings_store.load(db)

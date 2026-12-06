@@ -12,7 +12,7 @@ from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, P
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, decision, estimator, fees, portfolio, risk, snapshots, transactions, wallet_check
+from .services import alerts, analytics, decision, estimator, exits, fees, portfolio, risk, snapshots, transactions, wallet_check
 
 router = APIRouter(prefix="/api")
 
@@ -195,12 +195,7 @@ async def close_position(pid: int, db: Session = Depends(get_db)):
     m = await markets.get_market(p.market_id)
     if not m:
         raise HTTPException(502, "Cannot price this market right now")
-    bid = m["yes_bid"] if p.outcome == "YES" else 1 - m["yes_ask"]
-    exit_fee = fees.fee_usd(p.shares, bid, m.get("fee_rate", 0.0), m.get("fee_exponent", 1.0))  # selling is a taker trade too
-    p.status, p.closed_at, p.close_price = "closed", datetime.now(timezone.utc), bid
-    p.realized_pnl = p.shares * bid - exit_fee - p.cost
-    db.commit()
-    portfolio.take_snapshot(db, 0)
+    exits.close_at_market(db, p, m, "Closed manually")
     return portfolio.position_view(p)
 
 
@@ -351,6 +346,7 @@ def risk_overview(db: Session = Depends(get_db)):
         "positions": {"open": s["open_positions"], "limit": cfg.risk.max_open_positions},
         "concentration": conc, "max_concentration_pct": max((c["pct"] for c in conc), default=0.0),
         "groups": [{**g, "pct": g["value"] / eq * 100} for g in e["by_group"]], "max_group_pct": max((g["value"] / eq * 100 for g in e["by_group"]), default=0.0),
+        "assets": [{**a, "pct": a["value"] / eq * 100} for a in e["by_asset"]], "max_asset_pct": max((a["value"] / eq * 100 for a in e["by_asset"]), default=0.0),
         "drawdown": portfolio.drawdown(db),
         "alerts": [iso(a) for a in db.query(Alert).filter(Alert.kind == "risk").order_by(Alert.created_at.desc()).limit(20).all()],
     }

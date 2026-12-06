@@ -45,9 +45,9 @@ export default function PortfolioPage() {
       <Card>
         <div className="p-4 border-b"><Segmented value={tab} onChange={setTab} options={[{ value: "open", label: "Open positions" }, { value: "closed", label: "Closed positions" }]} /></div>
         <Async q={pos} empty={{ when: (d) => !d.length, node: <Empty title={tab === "open" ? "No open positions" : "No closed positions"} sub="Positions are created when you authorize a transaction in the Transaction Center." /> }} skeleton={4}>
-          {(d) => <Table><thead><tr><Th>Market</Th><Th>Side</Th><Th right>Shares</Th><Th right>Avg</Th><Th right>{tab === "open" ? "Now" : "Exit"}</Th><Th right>Value</Th><Th right>P&L</Th><Th>{tab === "open" ? "Opened" : "Closed"}</Th>{tab === "open" && <Th />}</tr></thead><tbody>
+          {(d) => <Table><thead><tr><Th>Market</Th><Th>Side</Th><Th right>Shares</Th><Th right>Avg</Th><Th right>{tab === "open" ? "Now" : "Exit"}</Th><Th right>Value</Th><Th right>P&L</Th><Th>{tab === "open" ? "Opened" : "Closed"}</Th>{tab === "closed" && <Th>Exit</Th>}{tab === "open" && <Th />}</tr></thead><tbody>
             {d.map((r) => <tr key={r.id}><Td className="max-w-[340px] truncate">{r.question}{r.stale && <Badge tone="warn">stale</Badge>}</Td><Td><Badge tone={r.outcome === "YES" ? "pos" : "neg"}>{r.outcome}</Badge></Td><Td right mono>{num(r.shares)}</Td><Td right mono>{cents(r.avg_price)}</Td><Td right mono>{cents(r.price)}</Td><Td right mono>{usd(r.value)}</Td>
-              <Td right mono className={tone(r.pnl)}>{signedUsd(r.pnl)} <span className="text-[11px]">({pctRaw(r.pnl_pct, 1)})</span></Td><Td className="text-mute">{dateShort(tab === "open" ? r.opened_at : r.closed_at)}</Td>
+              <Td right mono className={tone(r.pnl)}>{signedUsd(r.pnl)} <span className="text-[11px]">({pctRaw(r.pnl_pct, 1)})</span></Td><Td className="text-mute">{dateShort(tab === "open" ? r.opened_at : r.closed_at)}</Td>{tab === "closed" && <Td className="text-mute max-w-[220px]"><span className="block truncate" title={r.exit_reason ?? ""}>{r.exit_reason ?? "Resolved"}</span></Td>}
               {tab === "open" && <Td><Button size="sm" loading={close.isPending && close.variables === r.id} onClick={() => close.mutate(r.id)}>Close</Button></Td>}</tr>)}</tbody></Table>}
         </Async>
       </Card>
