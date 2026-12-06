@@ -108,6 +108,45 @@ async def resolved_markets_via_events(min_volume: float, max_pages: int) -> list
     return out
 
 
+async def hourly_prices(markets: list[dict], path: Path, window_days: float = 9.0):
+    """Hourly YES-token prices for the last `window_days` before the scheduled end, via windowed queries.
+
+    Verified: interval=max&fidelity=60 returns EMPTY for closed markets, but startTs/endTs + fidelity=60 works
+    (the endpoint caps a response at ~400 points, so keep windows <= ~16 days at fidelity 60).
+    """
+    http = ApiClient("https://clob.polymarket.com", timeout=60, concurrency=6)
+    done = set()
+    if path.exists():
+        done = {r["market_id"] for r in csv.DictReader(path.open())}
+    todo = [m for m in markets if m["market_id"] not in done]
+    print(f"  hourly: {len(done)} markets already on disk; fetching {len(todo)}", flush=True)
+    new_file = not path.exists()
+    rows = 0
+    with path.open("a", newline="") as f:
+        w = csv.writer(f)
+        if new_file:
+            w.writerow(["market_id", "t", "p"])
+
+        async def one(m):
+            nonlocal rows
+            end = int(datetime.fromisoformat(m["end_date"]).timestamp())
+            try:
+                h = (await http.get("/prices-history", {"market": m["yes_token_id"], "startTs": int(end - window_days * 86400), "endTs": end, "fidelity": 60})).get("history") or []
+            except Exception as e:
+                print("  skip", m["market_id"], str(e)[:80])
+                return
+            for pt in h:
+                w.writerow([m["market_id"], pt["t"], pt["p"]])
+            rows += len(h)
+
+        for i in range(0, len(todo), 60):
+            await asyncio.gather(*(one(m) for m in todo[i : i + 60]))
+            if (i // 60) % 20 == 0:
+                print(f"  hourly: {min(i + 60, len(todo))}/{len(todo)} markets, {rows} points", flush=True)
+    await http.aclose()
+    return rows
+
+
 async def price_histories(markets: list[dict], path: Path, append: bool = False):
     http = ApiClient("https://clob.polymarket.com", timeout=60, concurrency=6)
     rows, empty = 0, 0
@@ -183,6 +222,7 @@ async def candles(symbol: str, start_ms: int, append: bool = False) -> int:
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-prices", action="store_true")
+    ap.add_argument("--hourly", action="store_true", help="also fetch hourly prices for the last 9 days before each market's end")
     ap.add_argument("--min-volume", type=float, default=5000)
     ap.add_argument("--max-pages", type=int, default=5000)
     ap.add_argument("--max-events-pages", type=int, default=600)
@@ -226,6 +266,11 @@ async def main():
         print(f"Price histories for {len(sel)} markets (>= {a.price_min_days}d long, volume >= ${a.price_min_volume:,.0f})…")
         rows, empty = await price_histories(sel, DATA / "polymarket_prices.csv", append=a.update)
         notes.append(f"- `polymarket_prices.csv`: daily YES-token price history for markets lasting >= {a.price_min_days}d with volume >= ${a.price_min_volume:,.0f} (this run added {rows} points for {len(sel)} markets, {empty} returned no history). Source: `GET https://clob.polymarket.com/prices-history?interval=max&fidelity=1440`. Last update {now()}.")
+    if a.hourly:
+        selh = [m for m in ms if days(m) >= a.price_min_days and m["volume"] >= a.price_min_volume and m.get("end_date")]
+        print(f"Hourly price windows for {len(selh)} markets…")
+        rows = await hourly_prices(selh, DATA / "polymarket_prices_hourly.csv")
+        notes.append(f"- `polymarket_prices_hourly.csv`: hourly YES-token prices for the last 9 days before the scheduled end (this run added {rows} points). Source: `GET https://clob.polymarket.com/prices-history?startTs=&endTs=&fidelity=60`. Last update {now()}.")
     print("Candles…")
     start = int(datetime.fromisoformat(a.since).replace(tzinfo=timezone.utc).timestamp() * 1000)
     for sym in SYMBOLS:

@@ -74,7 +74,10 @@ def logit(p):
 def load(data: Path):
     markets = [json.loads(l) for l in (data / "polymarket_resolved.jsonl").open()]
     prices: dict[str, tuple[list, list]] = {}
-    for r in csv.DictReader((data / "polymarket_prices.csv").open()):
+    hourly = data / "polymarket_prices_hourly.csv"
+    src = hourly if hourly.exists() else data / "polymarket_prices.csv"
+    print(f"price source: {src.name}")
+    for r in csv.DictReader(src.open()):
         t, p = prices.setdefault(r["market_id"], ([], []))
         t.append(int(r["t"]))
         p.append(float(r["p"]))
@@ -86,10 +89,33 @@ def load(data: Path):
             secs = df["open_time_utc"].dt.as_unit("s").astype("int64").to_numpy()  # unit-safe (pandas may parse as us/ns)
             assert 1.5e9 < secs[0] < 2.2e9 and 1.5e9 < secs[-1] < 2.2e9, f"candle timestamps out of range for {a}: {secs[0]}"
             candles[a] = (secs, df["close"].to_numpy(), df["volume"].to_numpy())
-    return markets, prices, candles
+    flow: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    ff = data / "polymarket_flow_hourly.csv"
+    if ff.exists():
+        fdf = pd.read_csv(ff)
+        for mid, g in fdf.groupby(fdf["market_id"].astype(str)):
+            g = g.sort_values("hour_ts")
+            flow[mid] = (g["hour_ts"].to_numpy(), g[["n", "yes_buy_usd", "yes_sell_usd", "no_buy_usd", "no_sell_usd", "big_usd", "wallets"]].to_numpy(float))
+        print(f"flow data for {len(flow)} markets")
+    return markets, prices, candles, flow
 
 
-def build(markets, prices, candles, horizon_days: float):
+def flow_features(flow, mid, T):
+    f = flow.get(mid)
+    if f is None:
+        return {}
+    h, v = f
+    a = (h >= T - 86400) & (h + 3600 <= T)
+    b = (h >= T - 2 * 86400) & (h + 3600 <= T - 86400)
+    cur, prev = v[a], v[b]
+    gross = cur[:, 1:5].sum()
+    signed = cur[:, 1].sum() - cur[:, 2].sum() - cur[:, 3].sum() + cur[:, 4].sum()  # net YES-equivalent buying, USD
+    pgross = prev[:, 1:5].sum()
+    return dict(f_imb=signed / (gross + 1.0), f_vol=math.log1p(gross), f_spike=math.log((gross + 1.0) / (pgross + 1.0)),
+                f_big=cur[:, 5].sum() / (gross + 1.0), f_n=math.log1p(cur[:, 0].sum()))
+
+
+def build(markets, prices, candles, flow, horizon_days: float, max_age_h: float = 36.0):
     rows = []
     for m in markets:
         if m["market_id"] not in prices or not m["end_date"] or not m["assets"] or m["assets"][0] not in candles:
@@ -98,11 +124,11 @@ def build(markets, prices, candles, horizon_days: float):
         T = end - horizon_days * 86400
         ts, ps = prices[m["market_id"]]
         i = bisect.bisect_right(ts, T) - 1
-        if i < 0 or T - ts[i] > 36 * 3600:
+        if i < 0 or T - ts[i] > max_age_h * 3600:
             continue  # not open / no recent price at T
         p_mkt = ps[i]
         j = bisect.bisect_right(ts, T - 86400) - 1
-        mom1 = p_mkt - ps[j] if j >= 0 and T - 86400 - ts[j] <= 36 * 3600 else 0.0
+        mom1 = p_mkt - ps[j] if j >= 0 and T - 86400 - ts[j] <= max(36, max_age_h) * 3600 else 0.0
         ct, cc, cv = candles[m["assets"][0]]
         k = bisect.bisect_right(ct, T - 3600) - 1  # candle that OPENED >= 1h before T has closed
         if k < 24 * 15:
@@ -117,7 +143,7 @@ def build(markets, prices, candles, horizon_days: float):
         day = datetime.fromtimestamp(end, timezone.utc).strftime("%Y-%m-%d")
         rows.append(dict(stale_h=(T - ts[i]) / 3600, market_id=m["market_id"], T=T, y=m["resolved_yes"], p_mkt=min(0.99, max(0.01, p_mkt)), mom1=mom1,
                          p_bar=p_bar, ret7=ret7, sigma=sigma, volr=volr, ltau=math.log(horizon_days),
-                         cluster=f"{m['assets'][0]}|{day}", asset=m["assets"][0], kind=kind or "other"))
+                         cluster=f"{m['assets'][0]}|{day}", asset=m["assets"][0], kind=kind or "other", **flow_features(flow, m["market_id"], T)))
     return pd.DataFrame(rows).sort_values("T").reset_index(drop=True)
 
 
@@ -146,6 +172,8 @@ def report(df, horizon):
     n_all = len(df)
     cut = int(n_all * 0.6)
     train, test = df.iloc[:cut].copy(), df.iloc[cut:].copy()
+    if df["stale_h"].max() > 6:
+        print("\n  !! market prices up to %.0fh old are included: headline gains below can be pure staleness artefacts; trust only the 'FAIR TEST' bucket." % df["stale_h"].max())
     print(f"\n=== horizon {horizon:g}d before resolution: {n_all} decisions, {df['cluster'].nunique()} independent clusters "
           f"(train {len(train)}, test {len(test)} = clusters {test['cluster'].nunique()}) ===")
     print(f"    train {datetime.fromtimestamp(train['T'].min(), timezone.utc):%Y-%m-%d}..{datetime.fromtimestamp(train['T'].max(), timezone.utc):%Y-%m-%d}   "
@@ -203,20 +231,46 @@ def report(df, horizon):
             print(f"  {name}: only {len(s)} cases - too few to say anything")
 
 
+def flow_report(df):
+    """Does money flow add information beyond market price + barrier + spot? Same rows, same split, M1 vs M2."""
+    fl = df[df.f_imb.notna()].copy() if "f_imb" in df else df.iloc[0:0]
+    if len(fl) < 300:
+        print(f"  flow features: only {len(fl)} decisions have trade data so far - skipped")
+        return
+    cut = int(len(fl) * 0.6)
+    tr, te = fl.iloc[:cut].copy(), fl.iloc[cut:].copy()
+    base = ["lp", "lb", "has_bar", "mom1", "ret7", "sigma", "volr", "ltau"]
+    flowf = ["f_imb", "f_vol", "f_spike", "f_big", "f_n"]
+    for d in (tr, te):
+        d["lp"] = logit(d["p_mkt"].to_numpy())
+        d["has_bar"] = d["p_bar"].notna().astype(float)
+        d["lb"] = logit(d["p_bar"].fillna(0.5).to_numpy())
+    y = te["y"].to_numpy()
+    p1 = LogisticRegression(C=0.5, max_iter=3000).fit(tr[base], tr["y"]).predict_proba(te[base])[:, 1]
+    p2 = LogisticRegression(C=0.5, max_iter=3000).fit(tr[base + flowf], tr["y"]).predict_proba(te[base + flowf])[:, 1]
+    print(f"  FLOW subset: {len(fl)} decisions with trades (train {len(tr)}, test {len(te)}, test clusters {te['cluster'].nunique()})")
+    for name, a_, b_ in (("M1 market+barrier+spot vs market", te["p_mkt"].to_numpy(), p1), ("M2 + money-flow vs market", te["p_mkt"].to_numpy(), p2), ("M2 + money-flow vs M1 (does flow add anything?)", p1, p2)):
+        m, lo, hi, ncl = cluster_ci(te, brier(a_, y) - brier(b_, y))
+        v = "BETTER" if lo > 0 else "WORSE" if hi < 0 else "no significant difference"
+        print(f"    {name:52s} Brier gain {m:+.5f} [{lo:+.5f},{hi:+.5f}] -> {v}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=str(Path(__file__).resolve().parents[2] / "data"))
     ap.add_argument("--horizons", default="1,3,7")
+    ap.add_argument("--max-age-h", type=float, default=36.0, help="max age of the market price at decision time (use 3 with hourly prices)")
     a = ap.parse_args()
     data = Path(a.data)
-    markets, prices, candles = load(data)
+    markets, prices, candles, flow = load(data)
     print(f"{len(markets)} resolved markets, {len(prices)} with price history, spot candles for {sorted(candles)}")
     for h in [float(x) for x in a.horizons.split(",")]:
-        df = build(markets, prices, candles, h)
+        df = build(markets, prices, candles, flow, h, a.max_age_h)
         if len(df) < 200:
             print(f"\nhorizon {h}d: only {len(df)} usable decisions - skipped")
             continue
         report(df, h)
+        flow_report(df)
 
 
 if __name__ == "__main__":
