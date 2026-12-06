@@ -65,7 +65,7 @@ function Review({ id, onClose }: { id: number; onClose: () => void }) {
           <div><div className="font-medium text-[15px]">{tx.question}</div><div className="flex gap-2 mt-2"><Badge tone={TONE[tx.status]}>{LABEL[tx.status]}</Badge><Badge tone={tx.source === "agent" ? "ai" : "mute"}>{tx.source === "agent" ? "AI proposal" : "Manual"}</Badge><Badge tone="warn">{tx.mode.toUpperCase()}</Badge></div></div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[["Side", `BUY ${tx.outcome}`], ["Amount", usd(tx.size_usd)], ["Limit price", cents(tx.price)], ["Est. shares", num(tx.shares)],
-              ["Live ask", tx.live_price != null ? cents(tx.live_price) : "—"], ["AI probability", tx.p_model != null ? pct(tx.p_model) : "—"], ["Market (YES)", tx.p_market != null ? pct(tx.p_market) : "—"], ["Max payout", usd(tx.shares)]].map(([l, v]) => (
+              ["Taker fee (est.)", tx.fee_usd != null ? usd(tx.fee_usd, 3) : "—"], ["Book depth (5¢)", tx.depth_usd != null ? usd(tx.depth_usd, 0) : "—"], ["Live ask", tx.live_price != null ? cents(tx.live_price) : "—"], ["AI probability", tx.p_model != null ? pct(tx.p_model) : "—"], ["Market (YES)", tx.p_market != null ? pct(tx.p_market) : "—"], ["Max payout", usd(tx.shares)]].map(([l, v]) => (
               <div key={l} className="rounded-xl bg-raised p-3"><div className="label">{l}</div><div className="num text-[15px] font-semibold mt-1">{v}</div></div>))}
           </div>
           <div><h2 className="mb-2">Risk checks {actionable && <span className="text-mute font-normal text-[12px]">(re-evaluated live)</span>}</h2><Checks checks={checks} /></div>

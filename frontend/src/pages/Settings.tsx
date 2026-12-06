@@ -10,8 +10,8 @@ interface Rec { enabled: boolean; interval_minutes: number; top_n: number; snaps
 type Rule = { min?: number; max?: number; int?: boolean; gt?: number };
 const RULES: Record<string, Rule> = {
   "agent.interval_minutes": { min: 1, max: 1440, int: true }, "agent.markets_per_cycle": { min: 1, max: 25, int: true }, "agent.reanalyze_after_minutes": { min: 5, max: 10080, int: true },
-  "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.max_slippage": { min: 0, max: 0.3 },
-  "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true },
+  "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.fixed_stake_usd": { gt: 0 }, "agent.max_slippage": { min: 0, max: 0.3 },
+  "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true }, "risk.max_group_pct": { gt: 0, max: 100 }, "risk.max_depth_pct": { gt: 0, max: 100 }, "risk.max_drawdown_pct": { gt: 0, max: 100 },
   "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, "filters.min_days_to_resolution": { min: 0 }, "filters.max_days_to_resolution": { gt: 0 },
   "recording.interval_minutes": { min: 5, max: 1440, int: true }, "recording.top_n": { min: 1, max: 100, int: true }, "recording.min_liquidity": { min: 0 },
   "preferences.refresh_seconds": { min: 5, max: 300, int: true }, "preferences.currency_decimals": { min: 0, max: 4, int: true },
@@ -89,9 +89,12 @@ export default function SettingsPage() {
               {num("agent.interval_minutes", "Cycle interval (min)", "How often the agent runs", "1")}
               {num("agent.markets_per_cycle", "Markets per cycle", "Each costs one LLM call", "1")}
               {num("agent.reanalyze_after_minutes", "Re-analyze after (min)", undefined, "1")}
-              {num("agent.min_edge", "Minimum edge", "0.05 = 5 percentage points", "0.01")}
+              <Field label="Stake sizing" hint={s.agent.sizing_mode === "fixed" ? "Recommended until an edge is proven out-of-sample" : "Kelly trusts the model's edge and confidence — risky while uncalibrated"}>
+                <Select value={s.agent.sizing_mode} onChange={(e) => set("agent.sizing_mode", e.target.value)}><option value="fixed">Fixed stake (recommended)</option><option value="kelly">Fractional Kelly</option></Select>
+              </Field>
+              {s.agent.sizing_mode === "fixed" ? num("agent.fixed_stake_usd", "Fixed stake (USD)", "Per proposal; still capped by every risk limit", "1") : num("agent.kelly_fraction", "Kelly fraction", "Fraction of full Kelly to stake", "0.05")}
+              {num("agent.min_edge", "Minimum edge (after fees)", "0.05 = 5 percentage points", "0.01")}
               {num("agent.min_confidence", "Minimum confidence", "0–1", "0.05")}
-              {num("agent.kelly_fraction", "Kelly fraction", "Fraction of full Kelly to stake", "0.05")}
               {num("agent.max_slippage", "Max slippage", "Fill vs. limit price", "0.005")}
             </CardBody></Card>
             <Card>
@@ -128,6 +131,9 @@ export default function SettingsPage() {
               {num("risk.max_daily_loss_usd", "Max daily loss (USD)")}
               {num("risk.max_market_concentration_pct", "Max single-market concentration (%)")}
               {num("risk.max_open_positions", "Max open positions", undefined, "1")}
+              {num("risk.max_group_pct", "Max per correlated group (%)", "Same asset resolving the same day = one bet")}
+              {num("risk.max_depth_pct", "Max % of book depth", "Order size vs. liquidity within 5¢ of the touch")}
+              {num("risk.max_drawdown_pct", "Max drawdown (%)", "From peak equity; reaching it engages the emergency stop automatically")}
             </CardBody>
               <div className="px-5 pb-5">{sw("risk.emergency_stop", "Emergency stop", "Halts the agent and blocks all authorizations")}</div>
             </Card>

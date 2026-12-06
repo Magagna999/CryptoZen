@@ -77,9 +77,23 @@ Preferences, limits and filters are edited in **Settings** and stored in the dat
 ## Research & data
 See [`docs/RESEARCH.md`](docs/RESEARCH.md): historical study (no edge found for spot/barrier/money-flow vs the Polymarket price on crypto-threshold markets), data download scripts, and the in-app **prospective recording** (Settings -> Data recording) that collects executable-price data for a proper forward test.
 
+## Money-management rules (all editable in Settings, enforced at proposal AND again at signature)
+| Rule | Default | Notes |
+|---|---|---|
+| Stake sizing | **fixed $15** | Kelly is opt-in: it trusts the model's edge/confidence, which are not proven calibrated |
+| Edge after fees | min 5 pp | Polymarket taker fee `shares x rate x p x (1-p)` (rate per market from Gamma, e.g. 0.01 crypto); makers pay none |
+| Position size / cash | $100 / available | |
+| Total exposure / single market | 50% / 25% of equity | |
+| **Correlated group** | **10%** | same asset + same resolution day (BTC>90k, >95k...) counts as one bet |
+| **Book depth** | **10%** | order size vs. depth within 5c of the touch; unknown depth = no trade |
+| **Drawdown** | **15%** from peak | reaching it engages the emergency stop **automatically** and stops the agent |
+| Open positions / daily loss | 10 / $100 | |
+The agent clamps its stake to the smallest remaining room instead of just being rejected. Known gap: groups are per exact
+resolution day, so BTC bets resolving on different days are only limited by the exposure/concentration caps.
+
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 60 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 73 tests, no network (mocked HTTP + fake WebSocket server)
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd frontend && npm run typecheck
 cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)

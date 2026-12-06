@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .. import settings_store
 from ..models import EquitySnapshot, Position
 from ..polymarket.service import markets
+from .groups import group_key
 
 
 def mark_price(pos: Position, market: dict | None) -> float:
@@ -78,15 +79,33 @@ def take_snapshot(db: Session, min_gap_seconds: int = 240):
     db.commit()
 
 
+def position_group(pos: Position) -> str:
+    if pos.group_key:
+        return pos.group_key
+    m = markets.cache.markets.get(pos.market_id)
+    return group_key(m) if m else f"m:{pos.market_id}"
+
+
+def drawdown(db: Session) -> dict:
+    """Peak-to-current equity drop. Peak = highest of starting capital, recorded snapshots and now."""
+    s = summary(db)
+    peak = max(s["starting_capital"], s["equity"], db.query(func.max(EquitySnapshot.equity)).scalar() or 0.0)
+    return {"peak": peak, "equity": s["equity"], "pct": (peak - s["equity"]) / peak * 100 if peak else 0.0}
+
+
 def exposure(db: Session) -> dict:
     open_pos = db.query(Position).filter(Position.status == "open").all()
     views = [position_view(p) for p in open_pos]
+    groups: dict[str, float] = {}
+    for p_, v in zip(open_pos, views):
+        groups[position_group(p_)] = groups.get(position_group(p_), 0.0) + v["value"]
     total = sum(v["value"] for v in views)
     by_market: dict[str, dict] = {}
     for v in views:
         e = by_market.setdefault(v["market_id"], {"market_id": v["market_id"], "question": v["question"], "value": 0.0})
         e["value"] += v["value"]
-    return {"total": total, "by_market": sorted(by_market.values(), key=lambda x: -x["value"]),
+    return {"total": total, "by_group": sorted(({"group": k, "value": v} for k, v in groups.items()), key=lambda x: -x["value"]),
+            "by_market": sorted(by_market.values(), key=lambda x: -x["value"]),
             "by_side": {"YES": sum(v["value"] for v in views if v["outcome"] == "YES"),
                         "NO": sum(v["value"] for v in views if v["outcome"] == "NO")}}
 

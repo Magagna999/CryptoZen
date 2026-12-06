@@ -72,6 +72,9 @@ class Market(BaseModel):
     neg_risk: bool = False
     tick_size: float | None = None
     min_order_size: float | None = None
+    fees_enabled: bool = False
+    fee_rate: float = 0.0  # taker fee rate (feeSchedule.rate); fee = shares * rate * (p*(1-p))**exponent, makers pay nothing
+    fee_exponent: float = 1.0
     resolution_status: str | None = None
     resolved_yes: int | None = None  # 1 YES won, 0 NO won, None unresolved
     is_crypto: bool = False
@@ -119,6 +122,8 @@ class Market(BaseModel):
                 accepting_orders=bool(m.get("acceptingOrders", True)),
                 enable_order_book=bool(m.get("enableOrderBook", True)), neg_risk=bool(m.get("negRisk")),
                 tick_size=_num(m.get("orderPriceMinTickSize")), min_order_size=_num(m.get("orderMinSize")),
+                fees_enabled=bool(m.get("feesEnabled")), fee_rate=_num((m.get("feeSchedule") or {}).get("rate"), 0.0) if m.get("feesEnabled") else 0.0,
+                fee_exponent=_num((m.get("feeSchedule") or {}).get("exponent"), 1.0),
                 resolution_status=m.get("umaResolutionStatus") or None,
                 resolved_yes=(1 if yes >= 0.99 else 0 if yes <= 0.01 else None) if closed else None,
                 is_crypto=is_crypto, assets=assets,

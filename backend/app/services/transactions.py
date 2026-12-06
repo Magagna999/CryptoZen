@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from .. import settings_store
 from ..models import Decision, Position, Transaction
 from ..polymarket.service import markets
-from . import alerts, portfolio, risk
+from . import alerts, fees, liquidity, portfolio, risk
+from .groups import group_key
 
 TYPES = {
     "Authorization": [
@@ -44,12 +45,16 @@ def recover(td: dict, signature: str) -> str:
     return Account.recover_message(encode_typed_data(full_message=full), signature=signature)
 
 
-def create(db: Session, market: dict, outcome: str, size_usd: float, price: float, source: str,
-           p_model=None, decision_id=None) -> Transaction:
+async def create(db: Session, market: dict, outcome: str, size_usd: float, price: float, source: str,
+                 p_model=None, decision_id=None, depth_usd=None) -> Transaction:
     mode = settings_store.load(db).wallet.execution_mode
-    checks = risk.check(db, market["id"], size_usd, market)
+    if depth_usd is None:
+        depth_usd = await liquidity.side_depth_usd(market, outcome)
+    checks = risk.check(db, market["id"], size_usd, market, depth_usd)
+    shares, fee = fees.shares_for_budget(size_usd, price, market.get("fee_rate", 0.0), market.get("fee_exponent", 1.0))
     tx = Transaction(market_id=market["id"], question=market["question"], outcome=outcome, price=price,
-                     size_usd=size_usd, shares=size_usd / price, source=source, mode=mode, risk_checks=checks,
+                     size_usd=size_usd, shares=shares, fee_usd=fee, depth_usd=depth_usd, group_key=group_key(market),
+                     source=source, mode=mode, risk_checks=checks,
                      p_model=p_model, p_market=market["yes_price"], decision_id=decision_id, nonce=int(datetime.now().timestamp()))
     db.add(tx)
     db.commit()
@@ -91,7 +96,7 @@ def execute_paper(db: Session, tx: Transaction) -> Transaction:
         if fill - tx.price > cfg.agent.max_slippage:
             fail = f"Price moved: fill {fill:.3f} exceeds limit {tx.price:.3f} + slippage {cfg.agent.max_slippage:.3f}"
         else:
-            checks = risk.check(db, tx.market_id, tx.size_usd, m)
+            checks = risk.check(db, tx.market_id, tx.size_usd, m, tx.depth_usd)
             tx.risk_checks = checks
             if not risk.passed(checks):
                 fail = "Risk check failed: " + "; ".join(c["name"] for c in checks if not c["passed"])
@@ -100,15 +105,16 @@ def execute_paper(db: Session, tx: Transaction) -> Transaction:
         db.commit()
         alerts.notify(db, "warning", "transaction", f"Transaction #{tx.id} failed", fail)
         return tx
-    shares = tx.size_usd / fill
+    rate, exp = m.get("fee_rate", 0.0), m.get("fee_exponent", 1.0)
+    shares, fee = fees.shares_for_budget(tx.size_usd, fill, rate, exp)  # budget covers the shares AND the taker fee
     db.add(Position(market_id=tx.market_id, question=tx.question, outcome=tx.outcome, shares=shares, avg_price=fill,
-                    cost=tx.size_usd, last_price=fill, tx_id=tx.id, mode="paper",
+                    cost=tx.size_usd, last_price=fill, tx_id=tx.id, mode="paper", group_key=group_key(m), fee_usd=fee,
                     market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None))
-    tx.status, tx.fill_price, tx.shares, tx.error = "confirmed", fill, shares, None
+    tx.status, tx.fill_price, tx.shares, tx.fee_usd, tx.error = "confirmed", fill, shares, fee, None
     db.commit()
     portfolio.take_snapshot(db, min_gap_seconds=0)
     alerts.notify(db, "info", "transaction", f"Transaction #{tx.id} confirmed (paper)",
-                  f"{tx.outcome} {tx.size_usd:.2f} USD @ {fill:.3f} — {tx.question[:80]}")
+                  f"{tx.outcome} {tx.size_usd:.2f} USD @ {fill:.3f} (fee ${fee:.3f}) — {tx.question[:80]}")
     return tx
 
 

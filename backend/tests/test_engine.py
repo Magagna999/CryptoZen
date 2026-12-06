@@ -13,7 +13,7 @@ from app.main import app
 from app.models import Decision, Position
 from app.polymarket.models import Market
 from app.polymarket.service import markets
-from app.services import agent, analytics, decision, estimator, portfolio, transactions
+from app.services import agent, analytics, decision, estimator, liquidity, portfolio, transactions
 
 from .fixtures import gamma_event, gamma_market
 
@@ -22,7 +22,11 @@ ACCT = Account.create()
 
 
 @pytest.fixture(autouse=True)
-def fresh():
+def fresh(monkeypatch):
+    async def deep_book(market, outcome):  # never hit the network from tests
+        return 5000.0
+
+    monkeypatch.setattr(liquidity, "side_depth_usd", deep_book)
     with SessionLocal() as db:
         for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs"):
             db.execute(__import__("sqlalchemy").text(f"DELETE FROM {t}"))
@@ -90,18 +94,18 @@ def test_full_lifecycle_sign_execute_settle_and_analytics(monkeypatch):
 def test_price_move_fails_and_risk_blocks_and_emergency_stop():
     with SessionLocal() as db:
         m = markets.cache.markets["1"]
-        tx = transactions.create(db, m, "YES", 50, 0.31, "manual")
+        tx = asyncio.run(transactions.create(db, m, "YES", 50, 0.31, "manual"))
         m["yes_ask"] = 0.60  # market moved past slippage
         tx = transactions.authorize(db, tx, ACCT.address, with0x(sign(tx)))
         assert tx.status == "failed" and "Price moved" in tx.error
         m["yes_ask"] = 0.31
-        big = transactions.create(db, m, "YES", 5000, 0.31, "manual")  # exceeds position/cash limits
+        big = asyncio.run(transactions.create(db, m, "YES", 5000, 0.31, "manual"))  # exceeds position/cash limits
         assert not all(c["passed"] for c in big.risk_checks)
         assert transactions.authorize(db, big, ACCT.address, with0x(sign(big))).status == "failed"
         s = settings_store.load(db)
         s.risk.emergency_stop = True
         settings_store.save(db, s)
-        t3 = transactions.create(db, m, "YES", 10, 0.31, "manual")
+        t3 = asyncio.run(transactions.create(db, m, "YES", 10, 0.31, "manual"))
         with pytest.raises(transactions.TxError) as e:
             transactions.authorize(db, t3, ACCT.address, with0x(sign(t3)))
         assert e.value.status == 423

@@ -12,7 +12,7 @@ from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, P
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, decision, estimator, portfolio, risk, snapshots, transactions, wallet_check
+from .services import alerts, analytics, decision, estimator, fees, portfolio, risk, snapshots, transactions, wallet_check
 
 router = APIRouter(prefix="/api")
 
@@ -196,8 +196,9 @@ async def close_position(pid: int, db: Session = Depends(get_db)):
     if not m:
         raise HTTPException(502, "Cannot price this market right now")
     bid = m["yes_bid"] if p.outcome == "YES" else 1 - m["yes_ask"]
+    exit_fee = fees.fee_usd(p.shares, bid, m.get("fee_rate", 0.0), m.get("fee_exponent", 1.0))  # selling is a taker trade too
     p.status, p.closed_at, p.close_price = "closed", datetime.now(timezone.utc), bid
-    p.realized_pnl = p.shares * bid - p.cost
+    p.realized_pnl = p.shares * bid - exit_fee - p.cost
     db.commit()
     portfolio.take_snapshot(db, 0)
     return portfolio.position_view(p)
@@ -290,7 +291,7 @@ def get_tx(tid: int, db: Session = Depends(get_db)):
     m = markets.cache.markets.get(tx.market_id)
     live = (m["yes_ask"] if tx.outcome == "YES" else m["no_ask"]) if m else None
     return {**transactions.view(tx), "live_price": live,
-            "recheck": risk.check(db, tx.market_id, tx.size_usd, m) if tx.status in ("proposed", "awaiting_signature") else None}
+            "recheck": risk.check(db, tx.market_id, tx.size_usd, m, tx.depth_usd) if tx.status in ("proposed", "awaiting_signature") else None}
 
 
 @router.get("/transactions/{tid}/typed-data")
@@ -333,7 +334,7 @@ async def tx_manual(body: ManualIn, db: Session = Depends(get_db)):
     price = m["yes_ask"] if body.outcome == "YES" else m["no_ask"]
     if not 0 < price < 1:
         raise HTTPException(422, "Market has no valid price")
-    return transactions.view(transactions.create(db, m, body.outcome, round(body.size_usd, 2), price, "manual"))
+    return transactions.view(await transactions.create(db, m, body.outcome, round(body.size_usd, 2), price, "manual"))
 
 
 # ------------------------------------------------------------------ risk / analytics / alerts
@@ -349,6 +350,8 @@ def risk_overview(db: Session = Depends(get_db)):
         "daily_loss": {"usd": max(0.0, -s["daily_pnl"]), "limit_usd": cfg.risk.max_daily_loss_usd},
         "positions": {"open": s["open_positions"], "limit": cfg.risk.max_open_positions},
         "concentration": conc, "max_concentration_pct": max((c["pct"] for c in conc), default=0.0),
+        "groups": [{**g, "pct": g["value"] / eq * 100} for g in e["by_group"]], "max_group_pct": max((g["value"] / eq * 100 for g in e["by_group"]), default=0.0),
+        "drawdown": portfolio.drawdown(db),
         "alerts": [iso(a) for a in db.query(Alert).filter(Alert.kind == "risk").order_by(Alert.created_at.desc()).limit(20).all()],
     }
 

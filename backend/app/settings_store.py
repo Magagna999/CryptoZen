@@ -12,6 +12,8 @@ class WalletSettings(BaseModel):
 
 
 class AgentSettings(BaseModel):
+    sizing_mode: str = Field("fixed", pattern="^(fixed|kelly)$")  # fixed stake until an edge is proven out-of-sample
+    fixed_stake_usd: float = Field(15.0, gt=0)
     provider: str = Field("anthropic", pattern="^(anthropic|deepseek)$")
     model: str = Field("", max_length=80)  # empty -> provider default
     thinking: bool = False  # DeepSeek thinking mode (slower, costlier); ignored by other providers
@@ -31,6 +33,9 @@ class RiskSettings(BaseModel):
     max_daily_loss_usd: float = Field(100.0, gt=0)
     max_market_concentration_pct: float = Field(25.0, gt=0, le=100)
     max_open_positions: int = Field(10, ge=1, le=200)
+    max_group_pct: float = Field(10.0, gt=0, le=100)  # correlated bets (same asset, same resolution day) count as ONE
+    max_depth_pct: float = Field(10.0, gt=0, le=100)  # order size as % of book depth within 5c on the side taken
+    max_drawdown_pct: float = Field(15.0, gt=0, le=100)  # from peak equity; reaching it engages the emergency stop automatically
     emergency_stop: bool = False
 
 

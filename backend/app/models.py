@@ -66,6 +66,9 @@ class Transaction(Base):
     p_market: Mapped[float | None] = mapped_column(Float, nullable=True)
     decision_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     fill_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fee_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # taker fee charged at fill
+    depth_usd: Mapped[float | None] = mapped_column(Float, nullable=True)  # book depth (within 5c) on the side being taken, at proposal time
+    group_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class Position(Base):
@@ -86,6 +89,8 @@ class Position(Base):
     market_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tx_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     mode: Mapped[str] = mapped_column(String(8), default="paper")
+    group_key: Mapped[str | None] = mapped_column(String(80), nullable=True)  # correlation group: asset|resolution day
+    fee_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Alert(Base):

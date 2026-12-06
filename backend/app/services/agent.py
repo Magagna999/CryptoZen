@@ -14,7 +14,7 @@ from ..config import env
 from ..db import SessionLocal
 from ..models import AgentLog, Decision, MarketSnapshot, Position
 from ..polymarket.service import markets
-from . import alerts, decision, estimator, portfolio, risk, snapshots, transactions
+from . import alerts, decision, estimator, liquidity, portfolio, risk, snapshots, transactions
 
 log = logging.getLogger(__name__)
 
@@ -50,13 +50,24 @@ async def analyze_market(db: Session, m: dict) -> Decision:
                  edge=ev["edge"], confidence=est["confidence"], p_low=est["low"], p_high=est["high"],
                  action=ev["action"], size_usd=ev["size_usd"], rationale=est["rationale"], factors=est["factors"],
                  model=est.get("model", ""), status="no_edge", market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None)
+    if ev["action"] != "HOLD":  # clamp the stake to what every size-based rule still allows (instead of just rejecting)
+        depth = await liquidity.side_depth_usd(m, ev["side"])
+        room = risk.size_room(db, m["id"], m, depth)
+        limiting = min(room, key=room.get)
+        clamped = round(min(ev["size_usd"], room[limiting]), 2)
+        if clamped < 1.0:
+            ev = {**ev, "action": "HOLD", "size_usd": 0.0, "reason": f"no room: {limiting} allows only ${max(room[limiting], 0):.2f}"}
+        elif clamped < ev["size_usd"]:
+            ev = {**ev, "size_usd": clamped, "reason": f"stake reduced to ${clamped:.2f} by {limiting}"}
+        d.size_usd = ev["size_usd"]
+    d.action = ev["action"]
     if ev["action"] == "HOLD":
         d.risk_checks = [{"name": "Decision", "passed": True, "detail": ev["reason"]}]
     else:
-        checks = risk.check(db, m["id"], ev["size_usd"], m)
-        d.risk_checks = checks
+        checks = risk.check(db, m["id"], ev["size_usd"], m, depth)
+        d.risk_checks = checks + ([{"name": "Sizing", "passed": True, "detail": ev["reason"]}] if ev["reason"] else [])
         if risk.passed(checks):
-            tx = transactions.create(db, m, ev["side"], ev["size_usd"], ev["price"], "agent", est["probability"], None)
+            tx = await transactions.create(db, m, ev["side"], ev["size_usd"], ev["price"], "agent", est["probability"], None, depth)
             d.status, d.tx_id = "proposed", tx.id
         else:
             d.status = "blocked"
@@ -181,6 +192,14 @@ async def sync_once():
         portfolio.take_snapshot(db)
         s = portfolio.summary(db)
         cfg = settings_store.load(db)
+        dd = portfolio.drawdown(db)
+        if dd["pct"] >= cfg.risk.max_drawdown_pct and not cfg.risk.emergency_stop:
+            cfg.risk.emergency_stop = True
+            settings_store.save(db, cfg)
+            alerts.notify(db, "critical", "risk", "EMERGENCY STOP engaged automatically",
+                          f"Drawdown {dd['pct']:.1f}% from peak ${dd['peak']:,.2f} reached the {cfg.risk.max_drawdown_pct:.0f}% limit. "
+                          "The agent is stopped and no trade can be authorized until you release it (Risk Management).")
+            await runner.stop("Agent stopped: drawdown limit reached")
         if s["daily_pnl"] <= -cfg.risk.max_daily_loss_usd and not cfg.risk.emergency_stop:
             alerts.notify(db, "critical", "risk", "Daily loss limit reached",
                           f"24h P&L {s['daily_pnl']:.2f} USD vs limit {cfg.risk.max_daily_loss_usd:.2f}. New trades are blocked.")
