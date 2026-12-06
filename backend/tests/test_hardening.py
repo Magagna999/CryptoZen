@@ -128,6 +128,7 @@ def test_exits_do_not_run_on_stale_prices(monkeypatch):
 # ------------------------------------------------------------------ exports and cross-site requests
 def test_csv_export_neutralises_formula_injection():
     with SessionLocal() as db:
+        st = settings_store.load(db); st.recording.enabled = False; settings_store.save(db, st)   # the startup sweep would add rows of its own
         for q in ('=HYPERLINK("http://evil","x")', "+cmd|calc", "@SUM(A1)", "-2+3", "Normal question?"):
             db.add(MarketSnapshot(market_id="1", question=q, trigger="manual"))
         db.commit()

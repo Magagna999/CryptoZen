@@ -6,3 +6,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1,::1"
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def clean_state():
+    """Every test starts from an empty database and an idle agent, so no test can depend on another's leftovers."""
+    from sqlalchemy import text
+
+    from app.db import SessionLocal, init_db
+    from app.services import agent, wallet_check
+
+    init_db()
+    with SessionLocal() as db:
+        for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs", "market_snapshots", "llm_calls"):
+            db.execute(text(f"DELETE FROM {t}"))
+        db.commit()
+    agent.runner.running, agent.runner.current, agent.runner.idle_reason = False, None, None
+    agent._last_sweep = 0.0
+    wallet_check._nonces.clear()
+    yield
