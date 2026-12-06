@@ -56,11 +56,13 @@ async def list_markets(q: str = "", asset: str = "", sort: str = "volume_24h", o
     if sort not in ("volume_24h", "volume", "liquidity", "spread", "yes_price", "end_date"):
         raise HTTPException(422, "invalid sort")
     items.sort(key=lambda m: (m[sort] is None, m[sort] or 0), reverse=(order == "desc"))
-    latest = {}
-    for d in db.query(Decision).order_by(Decision.created_at).all():
-        latest[d.market_id] = d
-    return {"total": len(items), "items": [_enrich(m, latest) for m in items[offset:offset + limit]],
-            "source": markets.status()}
+    page = items[offset:offset + limit]
+    latest: dict = {}
+    if page:  # only the latest decision of the markets on this page (indexed lookup, not a full scan)
+        ids = [m["id"] for m in page]
+        for d in db.query(Decision).filter(Decision.market_id.in_(ids)).order_by(Decision.created_at.desc()).limit(len(ids) * 20).all():
+            latest.setdefault(d.market_id, d)
+    return {"total": len(items), "items": [_enrich(m, latest) for m in page], "source": markets.status()}
 
 
 async def _market(market_id: str) -> dict:
