@@ -1,1 +1,90 @@
-# CryptoZen
+# CryptoScope AI
+
+A desktop-style web application for analysing **cryptocurrency prediction markets on Polymarket** with an AI
+forecaster. It shows live market data, produces independent probability estimates, proposes trades, runs risk
+checks, and lets you review and authorize each trade with **MetaMask**.
+
+- **Frontend:** React · TypeScript · Vite · Tailwind CSS · wagmi + viem · Recharts
+- **Backend:** Python · FastAPI · SQLAlchemy (SQLite by default, PostgreSQL supported)
+- **Data:** Polymarket Gamma + CLOB + Data API v2 + market WebSocket (public, read-only, no key) — see [`docs/POLYMARKET_API.md`](docs/POLYMARKET_API.md)
+
+## Quick start
+
+Requirements: **Python 3.11+** and **Node.js 18+**.
+
+```bash
+./start.sh            # Linux / macOS  — installs everything, builds the UI, opens http://localhost:8000
+```
+```bat
+start.bat             :: Windows
+```
+
+That is all: the script creates `.env`, a Python virtualenv, installs dependencies, builds the UI once and serves
+API + UI from a single process. Open **http://localhost:8000**. Everything else (wallet, markets, agent, risk,
+settings) is done in the browser.
+
+| Command | What it does |
+|---|---|
+| `./start.sh` | Production mode (single process, port 8000) |
+| `./start.sh --rebuild` | Force a fresh UI build first |
+| `./start.sh dev` | Development: backend with auto-reload (8000) + Vite hot-reload UI (http://localhost:5173) |
+| `HOST=0.0.0.0 PORT=9000 ./start.sh` | Change bind address / port |
+
+Manual equivalent:
+```bash
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd ../frontend && npm install && npm run build
+cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
+```
+
+## First-run checklist (all in the UI)
+1. **Markets** — live crypto markets appear immediately (no key needed).
+2. **Settings → Agent** — paste an **Anthropic API key** to enable AI estimates and the agent. Without a key the AI
+   pages say *unavailable*; nothing is simulated.
+3. **MetaMask Wallet** — connect MetaMask (switch to Polygon).
+4. **Settings → Risk limits** — set the paper bankroll and limits.
+5. **AI Agent → Start**, or open any market → **Analyze with AI** / **Propose trade**.
+6. **Transactions** — review the risk checks and **Authorize with MetaMask**.
+
+## Configuration (`.env`)
+See [`.env.example`](.env.example). All optional: `DATABASE_URL` (PostgreSQL: `docker compose up -d db`),
+`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ETHERSCAN_API_KEY` (on-chain tx history), `GAMMA_API_URL`, `CORS_ORIGINS`.
+Preferences, limits and filters are edited in **Settings** and stored in the database.
+
+## What is real, and what is not (please read)
+**Real and verified against live Polymarket data**
+- 1,900+ open crypto markets, YES/NO token IDs, prices, spreads, liquidity, volume, resolution dates, order books,
+  price history, public trades/holders, and live WebSocket quotes.
+- EIP-712 authorization signed in MetaMask and **cryptographically verified server-side** (signer must match the
+  connected address; replay, wrong signer, wrong chain are rejected). Tested.
+- Risk engine (position size, exposure, concentration, daily loss, open positions, spread, emergency stop), enforced
+  at proposal time and again at authorization time, plus slippage check against the live ask.
+- Settlement when Polymarket marks a market resolved; Brier score, log loss, calibration, win rate and drawdown are
+  computed only from real resolved outcomes (empty until some resolve).
+
+**Not implemented / limitations**
+- **Execution is paper trading only.** An authorized trade is filled in a local ledger at the live ask. Placing real
+  orders needs Polymarket CLOB L1/L2 authentication and a funded account; the *Live* mode is shown as unavailable
+  rather than faked. Your funds are never moved and no private key touches the app.
+- AI estimates require your own Anthropic API key. The estimator is covered by parsing tests but I could not call the
+  Anthropic API from the build sandbox, so **the live LLM call is untested** — expect to verify it with your key.
+- The agent only **proposes**; it never executes without your signature.
+- PostgreSQL is supported by configuration (SQLAlchemy/psycopg) but was **not exercised** in testing (SQLite was).
+- Only 2-outcome markets are supported (multi-outcome markets are skipped and counted).
+- Not financial advice; LLM probabilities are not guaranteed to be calibrated — Analytics shows how well they do.
+
+## Tests
+```bash
+cd backend && .venv/bin/python -m pytest -q          # 28 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
+cd frontend && npm run typecheck
+cd frontend && node e2e/flow.cjs                     # browser E2E with an injected test wallet (needs the app running)
+```
+
+## Layout
+```
+backend/app/polymarket/   read-only Polymarket clients (gamma, clob, data_api, stream) — no wallet code
+backend/app/services/     decision logic, agent loop, transactions (EIP-712), risk, portfolio, analytics
+backend/app/api.py        REST API (OpenAPI docs at http://localhost:8000/docs)
+frontend/src/             design system (components/ui.tsx, index.css tokens), layout, 10 pages
+```

@@ -1,0 +1,55 @@
+export interface Market {
+  id: string; condition_id: string; question: string; slug: string | null; event_title: string | null; category: string | null;
+  description: string; image: string | null; yes_label: string; no_label: string; yes_token_id: string; no_token_id: string;
+  yes_price: number; no_price: number; yes_bid: number; yes_ask: number; no_ask: number; spread: number;
+  liquidity: number; volume: number; volume_24h: number; end_date: string | null; active: boolean; closed: boolean;
+  accepting_orders: boolean; tick_size: number | null; min_order_size: number | null; resolution_status: string | null;
+  assets: string[]; url: string;
+  ai?: { p_model: number; edge: number; confidence: number; action: string; at: string } | null;
+}
+export interface Check { name: string; passed: boolean; detail: string }
+export interface Decision {
+  id: number; created_at: string; market_id: string; question: string; p_model: number; p_market: number; p_market_now?: number | null;
+  edge: number; confidence: number; p_low: number; p_high: number; action: string; size_usd: number; status: string;
+  rationale: string; factors: string[]; risk_checks: Check[]; model: string; tx_id: number | null; resolved_outcome: number | null;
+}
+export interface Tx {
+  id: number; created_at: string; updated_at: string; market_id: string; question: string; outcome: "YES" | "NO"; price: number;
+  size_usd: number; shares: number; status: "proposed" | "awaiting_signature" | "confirmed" | "failed" | "rejected";
+  source: string; mode: string; wallet_address: string | null; error: string | null; risk_checks: Check[];
+  p_model: number | null; p_market: number | null; fill_price: number | null; signed: boolean;
+  live_price?: number | null; recheck?: Check[] | null;
+}
+export interface Portfolio {
+  starting_capital: number; cash: number; positions_value: number; equity: number; invested: number; realized_pnl: number;
+  unrealized_pnl: number; total_pnl: number; total_pnl_pct: number; daily_pnl: number; daily_pnl_pct: number;
+  open_positions: number; closed_positions: number; mode: string;
+}
+export interface Position {
+  id: number; market_id: string; question: string; outcome: string; shares: number; avg_price: number; cost: number; price: number;
+  value: number; pnl: number; pnl_pct: number; status: string; opened_at: string; closed_at: string | null; stale: boolean;
+}
+export interface AgentState {
+  running: boolean; current: { market_id: string; question: string; since: number } | null; last_cycle_at: number | null;
+  next_cycle_at: number | null; cycles: number; last_error: string | null;
+  estimator?: { available: boolean; provider: string; model: string; reason: string | null }; config?: Record<string, number>;
+  emergency_stop?: boolean;
+}
+export interface SourceStatus {
+  markets: number; error: string | null; stale: boolean; age_seconds: number | null; skipped_invalid: number;
+  stream: { enabled: boolean; connected: boolean; assets: number; messages: number; reconnects: number; last_error: string | null };
+}
+export interface Health {
+  ok: boolean; mode: string; emergency_stop: boolean; polymarket: SourceStatus; agent: AgentState;
+  estimator: { available: boolean; model: string; reason: string | null }; unread_alerts: number;
+}
+export interface Alert { id: number; created_at: string; severity: "info" | "warning" | "critical"; kind: string; title: string; body: string; read: boolean }
+export interface Settings {
+  wallet: { allowed_address: string; default_chain_id: number; execution_mode: "paper" | "live" };
+  agent: { interval_minutes: number; markets_per_cycle: number; reanalyze_after_minutes: number; min_edge: number; min_confidence: number; kelly_fraction: number; max_slippage: number };
+  risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; emergency_stop: boolean };
+  filters: { min_liquidity: number; min_volume: number; max_spread: number; min_days_to_resolution: number; max_days_to_resolution: number; keywords: string };
+  notifications: { in_app: boolean; browser: boolean; min_severity: string; on_proposal: boolean; on_risk: boolean; on_transaction: boolean };
+  preferences: { theme: "dark" | "light"; refresh_seconds: number; currency_decimals: number; compact_numbers: boolean };
+  secrets?: { anthropic_configured: boolean };
+}

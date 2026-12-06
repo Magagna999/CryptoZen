@@ -1,0 +1,46 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- Design tokens (RGB channels so Tailwind alpha works) ---------- */
+:root, [data-theme="dark"] {
+  --bg: 10 12 15;        /* app background — deep charcoal */
+  --surface: 17 20 25;   /* cards */
+  --raised: 24 28 35;    /* inputs, hovered rows, popovers */
+  --line: 36 41 51;      /* hairlines */
+  --ink: 231 234 240;    /* primary text */
+  --mute: 138 147 163;   /* secondary text */
+  --faint: 88 96 110;    /* tertiary / disabled */
+  --pos: 46 189 133;     /* gains */
+  --neg: 246 70 93;      /* losses, warnings */
+  --warn: 240 185 11;
+  --info: 76 141 255;    /* neutral data blue */
+  --ai: 139 124 255;     /* everything AI-driven is violet */
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: 245 246 248; --surface: 255 255 255; --raised: 241 243 246; --line: 226 229 235;
+  --ink: 17 21 28; --mute: 98 107 122; --faint: 156 163 175;
+  --pos: 14 159 110; --neg: 220 38 62; --warn: 202 138 4; --info: 37 99 235; --ai: 109 91 240;
+  color-scheme: light;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { @apply bg-bg text-ink font-sans antialiased text-[13.5px] leading-snug; font-feature-settings: "cv11", "ss01"; }
+  * { @apply border-line; scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
+  ::selection { background: rgb(var(--ai) / 0.35); }
+  h1 { @apply text-[22px] font-semibold tracking-tight; }
+  h2 { @apply text-[15px] font-semibold tracking-tight; }
+}
+@layer components {
+  .num { @apply font-mono tabular-nums; letter-spacing: -0.01em; }
+  .label { @apply text-[11px] uppercase tracking-[0.08em] text-mute font-medium; }
+  .card { @apply bg-surface border rounded-2xl shadow-card; }
+  .focus-ring { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ai/60; }
+  .skeleton { @apply relative overflow-hidden bg-raised rounded-md; }
+  .skeleton::after { content: ""; @apply absolute inset-0 -translate-x-full; background: linear-gradient(90deg, transparent, rgb(var(--ink) / 0.06), transparent); animation: shimmer 1.4s infinite; }
+}
+.recharts-tooltip-wrapper { outline: none; }

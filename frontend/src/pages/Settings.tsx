@@ -1,0 +1,170 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { Async, Badge, Button, Card, CardBody, CardHeader, Field, Input, PageHeader, Segmented, Select, Switch } from "../components/ui";
+import { useAction, useApi, usePrefs, useToast } from "../lib/hooks";
+import type { Settings } from "../lib/types";
+
+type Sec = "wallet" | "agent" | "risk" | "filters" | "notifications" | "preferences";
+type Rule = { min?: number; max?: number; int?: boolean; gt?: number };
+const RULES: Record<string, Rule> = {
+  "agent.interval_minutes": { min: 1, max: 1440, int: true }, "agent.markets_per_cycle": { min: 1, max: 25, int: true }, "agent.reanalyze_after_minutes": { min: 5, max: 10080, int: true },
+  "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.max_slippage": { min: 0, max: 0.3 },
+  "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true },
+  "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, "filters.min_days_to_resolution": { min: 0 }, "filters.max_days_to_resolution": { gt: 0 },
+  "preferences.refresh_seconds": { min: 5, max: 300, int: true }, "preferences.currency_decimals": { min: 0, max: 4, int: true },
+};
+function validate(path: string, v: unknown): string | null {
+  const r = RULES[path];
+  if (!r) return null;
+  const n = Number(v);
+  if (v === "" || Number.isNaN(n)) return "Enter a number";
+  if (r.int && !Number.isInteger(n)) return "Must be a whole number";
+  if (r.gt != null && n <= r.gt) return `Must be greater than ${r.gt}`;
+  if (r.min != null && n < r.min) return `Minimum ${r.min}`;
+  if (r.max != null && n > r.max) return `Maximum ${r.max}`;
+  return null;
+}
+
+export default function SettingsPage() {
+  const q = useApi<Settings>("/settings", { live: false });
+  const [s, setS] = useState<Settings | null>(null);
+  const [sec, setSec] = useState<Sec>("wallet");
+  const [key, setKey] = useState("");
+  const { toast } = useToast();
+  const { setTheme } = usePrefs();
+  useEffect(() => { if (q.data && !s) setS(q.data); }, [q.data]); // eslint-disable-line
+  const save = useAction((v: Settings) => api.put<Settings>("/settings", v), [["/settings"], ["/health"], ["/risk"], ["/portfolio"]], (r) => { setS(r); setTheme(r.preferences.theme); toast("Settings saved", "success"); });
+  const saveKey = useAction((v: string) => api.put("/settings/secret/anthropic", { value: v }), [["/settings"], ["/health"], ["/agent"]], () => { setKey(""); toast("API key stored", "success"); });
+
+  const set = (path: string, v: unknown) => setS((cur) => { if (!cur) return cur; const [a, b] = path.split("."); return { ...cur, [a]: { ...(cur as any)[a], [b]: v } } as Settings; });
+  const get = (path: string) => { const [a, b] = path.split("."); return (s as any)?.[a]?.[b]; };
+  const num = (path: string, label: string, hint?: string, step = "any") => (
+    <Field label={label} hint={hint} error={validate(path, get(path))}>
+      <Input type="number" step={step} value={get(path) ?? ""} onChange={(e) => set(path, e.target.value === "" ? "" : Number(e.target.value))} />
+    </Field>
+  );
+  const sw = (path: string, label: string, sub?: string) => (
+    <div className="flex items-center justify-between gap-4 py-3 border-b border-line/60 last:border-0">
+      <div><div className="font-medium">{label}</div>{sub && <div className="text-mute text-[12px]">{sub}</div>}</div>
+      <Switch label={label} checked={!!get(path)} onChange={(v) => set(path, v)} />
+    </div>
+  );
+  const invalid = s ? Object.keys(RULES).some((p) => validate(p, get(p))) : false;
+  const addrErr = s && s.wallet.allowed_address && !/^0x[0-9a-fA-F]{40}$/.test(s.wallet.allowed_address) ? "Not a valid 0x address" : null;
+  const dirty = !!s && !!q.data && JSON.stringify({ ...s, secrets: 0 }) !== JSON.stringify({ ...q.data, secrets: 0 });
+
+  return (
+    <>
+      <PageHeader title="Settings" sub="Everything is stored locally in the application database"
+        right={<Button variant="primary" disabled={!dirty || invalid || !!addrErr} loading={save.isPending} onClick={() => s && save.mutate(s)}>Save changes</Button>} />
+      <Async q={q} skeleton={6}>{() => s && (
+        <div className="space-y-5">
+          <Segmented value={sec} onChange={setSec} options={[{ value: "wallet", label: "Wallet" }, { value: "agent", label: "Agent" }, { value: "risk", label: "Risk limits" }, { value: "filters", label: "Market filters" }, { value: "notifications", label: "Notifications" }, { value: "preferences", label: "Preferences" }]} />
+
+          {sec === "wallet" && (
+            <Card><CardHeader title="Wallet & execution" /><CardBody className="grid md:grid-cols-2 gap-5">
+              <Field label="Execution mode" hint="Live on-chain order placement through Polymarket's CLOB is not implemented yet.">
+                <Select value={s.wallet.execution_mode} onChange={(e) => set("wallet.execution_mode", e.target.value)}>
+                  <option value="paper">Paper trading (simulated fills at live prices)</option><option value="live" disabled>Live trading — unavailable</option>
+                </Select>
+              </Field>
+              <Field label="Signing network" hint="Chain used in the EIP-712 authorization domain">
+                <Select value={s.wallet.default_chain_id} onChange={(e) => set("wallet.default_chain_id", Number(e.target.value))}>
+                  <option value={137}>Polygon (137) — Polymarket</option><option value={1}>Ethereum (1)</option>
+                </Select>
+              </Field>
+              <Field label="Allowed signer address (optional)" hint="If set, only this address can authorize transactions" error={addrErr}>
+                <Input className="font-mono text-[12px]" placeholder="0x…" value={s.wallet.allowed_address} onChange={(e) => set("wallet.allowed_address", e.target.value.trim())} />
+              </Field>
+            </CardBody></Card>
+          )}
+
+          {sec === "agent" && (<>
+            <Card><CardHeader ai title="Agent configuration" /><CardBody className="grid md:grid-cols-3 gap-5">
+              {num("agent.interval_minutes", "Cycle interval (min)", "How often the agent runs", "1")}
+              {num("agent.markets_per_cycle", "Markets per cycle", "Each costs one LLM call", "1")}
+              {num("agent.reanalyze_after_minutes", "Re-analyze after (min)", undefined, "1")}
+              {num("agent.min_edge", "Minimum edge", "0.05 = 5 percentage points", "0.01")}
+              {num("agent.min_confidence", "Minimum confidence", "0–1", "0.05")}
+              {num("agent.kelly_fraction", "Kelly fraction", "Fraction of full Kelly to stake", "0.05")}
+              {num("agent.max_slippage", "Max slippage", "Fill vs. limit price", "0.005")}
+            </CardBody></Card>
+            <Card>
+              <CardHeader ai title="AI provider" sub="Estimates come from Anthropic's Claude. No key → no AI features (nothing is simulated)."
+                right={q.data?.secrets?.anthropic_configured ? <Badge tone="pos">Key configured</Badge> : <Badge tone="warn">No key</Badge>} />
+              <CardBody className="flex gap-3 items-end">
+                <div className="flex-1"><Field label="Anthropic API key" hint="Stored in the local database, never sent back to the browser"><Input type="password" autoComplete="off" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} /></Field></div>
+                <Button variant="ai" disabled={key.trim().length < 10} loading={saveKey.isPending} onClick={() => saveKey.mutate(key)}>Save key</Button>
+              </CardBody>
+            </Card>
+          </>)}
+
+          {sec === "risk" && (
+            <Card><CardHeader title="Risk limits" /><CardBody className="grid md:grid-cols-3 gap-5">
+              {num("risk.starting_capital", "Starting capital (USD)", "Paper bankroll", "100")}
+              {num("risk.max_position_usd", "Max position size (USD)")}
+              {num("risk.max_exposure_pct", "Max total exposure (%)")}
+              {num("risk.max_daily_loss_usd", "Max daily loss (USD)")}
+              {num("risk.max_market_concentration_pct", "Max single-market concentration (%)")}
+              {num("risk.max_open_positions", "Max open positions", undefined, "1")}
+            </CardBody>
+              <div className="px-5 pb-5">{sw("risk.emergency_stop", "Emergency stop", "Halts the agent and blocks all authorizations")}</div>
+            </Card>
+          )}
+
+          {sec === "filters" && (
+            <Card><CardHeader title="Market filters" sub="Markets the agent is allowed to analyze" /><CardBody className="grid md:grid-cols-3 gap-5">
+              {num("filters.min_liquidity", "Min liquidity (USD)")}
+              {num("filters.min_volume", "Min total volume (USD)")}
+              {num("filters.max_spread", "Max spread", "0.05 = 5¢", "0.01")}
+              {num("filters.min_days_to_resolution", "Min days to resolution")}
+              {num("filters.max_days_to_resolution", "Max days to resolution")}
+              <Field label="Keywords (optional)" hint="Comma-separated; market must contain one">
+                <Input className="font-sans" placeholder="bitcoin, ethereum" value={s.filters.keywords} onChange={(e) => set("filters.keywords", e.target.value)} />
+              </Field>
+            </CardBody></Card>
+          )}
+
+          {sec === "notifications" && (
+            <Card><CardHeader title="Notifications" /><CardBody>
+              {sw("notifications.in_app", "In-app notifications")}
+              {sw("notifications.on_proposal", "AI proposals")}
+              {sw("notifications.on_risk", "Risk alerts")}
+              {sw("notifications.on_transaction", "Transaction updates")}
+              <div className="flex items-center justify-between gap-4 py-3 border-b border-line/60">
+                <div><div className="font-medium">Browser notifications</div>
+                  <div className="text-mute text-[12px]">Native desktop pop-ups while the app is open{typeof Notification !== "undefined" ? ` (permission: ${Notification.permission})` : ""}</div></div>
+                <Switch label="Browser notifications" checked={s.notifications.browser} onChange={async (v) => {
+                  if (v && "Notification" in window && Notification.permission !== "granted") {
+                    const p = await Notification.requestPermission();
+                    if (p !== "granted") { toast("Browser permission denied", "error"); return; }
+                  }
+                  set("notifications.browser", v);
+                }} />
+              </div>
+              <div className="pt-4 max-w-xs">
+                <Field label="Minimum severity">
+                  <Select value={s.notifications.min_severity} onChange={(e) => set("notifications.min_severity", e.target.value)}>
+                    <option value="info">Info and above</option><option value="warning">Warnings and above</option><option value="critical">Critical only</option>
+                  </Select>
+                </Field>
+              </div>
+            </CardBody></Card>
+          )}
+
+          {sec === "preferences" && (
+            <Card><CardHeader title="Application preferences" /><CardBody className="grid md:grid-cols-3 gap-5">
+              <Field label="Theme">
+                <Select value={s.preferences.theme} onChange={(e) => { set("preferences.theme", e.target.value); setTheme(e.target.value as "dark" | "light"); }}>
+                  <option value="dark">Dark</option><option value="light">Light</option>
+                </Select>
+              </Field>
+              {num("preferences.refresh_seconds", "Live refresh (seconds)", "Polling interval for data", "1")}
+              {num("preferences.currency_decimals", "Currency decimals", undefined, "1")}
+            </CardBody></Card>
+          )}
+        </div>
+      )}</Async>
+    </>
+  );
+}

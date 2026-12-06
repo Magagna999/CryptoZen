@@ -1,0 +1,10 @@
+# Optional PostgreSQL for CryptoScope AI:   docker compose up -d db
+# then set in .env:  DATABASE_URL=postgresql+psycopg://cryptoscope:cryptoscope@localhost:5432/cryptoscope
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: cryptoscope, POSTGRES_PASSWORD: cryptoscope, POSTGRES_DB: cryptoscope }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U cryptoscope"], interval: 5s, retries: 10 }
+volumes: { pgdata: {} }
