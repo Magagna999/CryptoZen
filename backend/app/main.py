@@ -4,7 +4,9 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from urllib.parse import urlparse
+
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import settings_store
@@ -32,6 +34,26 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CryptoScope AI", version="1.0.0", lifespan=lifespan)
+ALLOWED_HOSTS = {h.strip().lower() for h in env.allowed_hosts.split(",") if h.strip()}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+CORS_LIST = {o.strip() for o in env.cors_origins.split(",") if o.strip()}
+
+
+@app.middleware("http")
+async def local_only_guard(request, call_next):
+    """The API controls trading state, so refuse (1) foreign Host headers (DNS rebinding) and (2) state-changing requests
+    whose Origin is another web site (a page you visit while the app runs must not be able to stop the agent or close positions)."""
+    host = request.headers.get("host", "").lower()
+    host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    if host not in ALLOWED_HOSTS:
+        return JSONResponse({"detail": f"Host '{host}' not allowed (set ALLOWED_HOSTS to expose the app)"}, status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).hostname not in LOCAL_HOSTS and origin not in CORS_LIST:
+            return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+    return await call_next(request)
+
+
 app.add_middleware(CORSMiddleware, allow_origins=env.cors_origins.split(","), allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
 

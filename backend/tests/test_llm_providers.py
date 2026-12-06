@@ -5,10 +5,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import settings_store
 from app.db import SessionLocal, init_db
 from app.main import app
-from app.services import agent, estimator
+from app.services import estimator
 
 init_db()
 MARKET = {"question": "Will X happen?", "event_title": "E", "end_date": "2026-12-31T00:00:00+00:00", "description": "Resolves YES if X."}

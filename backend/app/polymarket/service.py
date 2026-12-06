@@ -9,7 +9,6 @@ from .clob import ClobClient
 from .data_api import DataClient
 from .gamma import GammaClient
 from .http import ApiClient
-from .models import Market
 from .stream import MarketStream
 
 CLOB_URL = "https://clob.polymarket.com"

@@ -130,11 +130,7 @@ function EmergencyStop() {
   const { data: h } = useApi<Health>("/health");
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
-  const toggle = useAction(async (engage: boolean) => {
-    const s = await api.get<any>("/settings");
-    if (engage) await api.post("/agent/stop");
-    return api.put("/settings", { ...s, risk: { ...s.risk, emergency_stop: engage } });
-  }, [["/health"], ["/risk"], ["/agent"], ["/settings"]], () => { setOpen(false); toast("Emergency stop updated", "success"); });
+  const toggle = useAction((engage: boolean) => api.post("/risk/emergency-stop", { engage }), [["/health"], ["/risk"], ["/agent"], ["/settings"]], () => { setOpen(false); toast("Emergency stop updated", "success"); });
   const on = h?.emergency_stop;
   return (<>
     <Button variant={on ? "danger" : "ghost"} onClick={() => (on ? toggle.mutate(false) : setOpen(true))} className={cx(!on && "text-neg")}><ShieldAlert size={15} /><span className="hidden sm:inline">{on ? "STOPPED — release" : "Emergency stop"}</span></Button>

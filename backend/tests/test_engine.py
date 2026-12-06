@@ -1,7 +1,5 @@
 import asyncio
-import json
 
-import httpx
 import pytest
 from eth_account import Account
 from eth_account.messages import encode_typed_data

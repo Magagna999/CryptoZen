@@ -12,7 +12,7 @@ interface Risk { limits: any; equity: number; cash: number; exposure: { usd: num
 export default function RiskPage() {
   const q = useApi<Risk>("/risk");
   const { toast } = useToast();
-  const toggle = useAction(async (engage: boolean) => { const s = await api.get<any>("/settings"); if (engage) await api.post("/agent/stop"); return api.put("/settings", { ...s, risk: { ...s.risk, emergency_stop: engage } }); }, [["/risk"], ["/health"], ["/agent"]], () => toast("Emergency stop updated", "success"));
+  const toggle = useAction((engage: boolean) => api.post("/risk/emergency-stop", { engage }), [["/risk"], ["/health"], ["/agent"]], () => toast("Emergency stop updated", "success"));
   const r = q.data;
   const Gauge = ({ label, value, limit, fmt, sub }: { label: string; value: number; limit: number; fmt: (n: number) => string; sub?: string }) => (
     <Card className="p-5"><div className="flex justify-between items-baseline"><div className="label">{label}</div><div className="text-mute text-[12px]">limit {fmt(limit)}</div></div>

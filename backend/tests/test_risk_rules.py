@@ -1,6 +1,5 @@
 """The five money-management rules: fees, fixed sizing, correlated-group cap, book-depth cap, drawdown halt."""
 import asyncio
-import json
 from datetime import datetime, timedelta, timezone
 
 import pytest

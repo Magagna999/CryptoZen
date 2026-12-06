@@ -12,7 +12,7 @@ from .models import Alert, AgentLog, Decision, EquitySnapshot, MarketSnapshot, P
 from .polymarket.http import ApiError
 from .polymarket.service import markets
 from .services import agent as agent_svc
-from .services import alerts, analytics, decision, estimator, exits, fees, portfolio, risk, snapshots, transactions, wallet_check
+from .services import alerts, analytics, estimator, exits, portfolio, risk, snapshots, transactions, wallet_check
 
 router = APIRouter(prefix="/api")
 
@@ -88,7 +88,7 @@ async def market_book(market_id: str, outcome: str = "YES"):
     try:
         b = await markets.clob.order_book(m["yes_token_id"] if outcome.upper() == "YES" else m["no_token_id"])
     except ApiError as e:
-        raise _upstream(e)
+        raise _upstream(e) from e
     if not b:
         raise HTTPException(404, "No order book for this token")
     return b.model_dump()
@@ -100,9 +100,9 @@ async def market_history(market_id: str, interval: str = "1w", fidelity: int = 6
     try:
         return [p.model_dump() for p in await markets.clob.price_history(m["yes_token_id"], interval, fidelity)]
     except ValueError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
     except ApiError as e:
-        raise _upstream(e)
+        raise _upstream(e) from e
 
 
 @router.get("/markets/{market_id}/trades")
@@ -111,7 +111,7 @@ async def market_trades(market_id: str, limit: int = Query(30, le=100)):
     try:
         rows, _ = await markets.data.trades(condition=m["condition_id"], limit=limit)
     except ApiError as e:
-        raise _upstream(e)
+        raise _upstream(e) from e
     return [t.model_dump() for t in rows]
 
 
@@ -121,7 +121,7 @@ async def market_holders(market_id: str, limit: int = Query(20, le=100)):
     try:
         rows, _ = await markets.data.positions(condition=m["condition_id"], limit=limit)
     except ApiError as e:
-        raise _upstream(e)
+        raise _upstream(e) from e
     return [p.model_dump() for p in rows]
 
 
@@ -138,11 +138,27 @@ def get_settings(db: Session = Depends(get_db)):
 @router.put("/settings")
 def put_settings(s: SettingsIn, db: Session = Depends(get_db)):
     prev = settings_store.load(db)
+    s.risk.emergency_stop = prev.risk.emergency_stop  # only /risk/emergency-stop may change it: a stale form must never switch it off
     settings_store.save(db, s)
-    if s.risk.emergency_stop != prev.risk.emergency_stop:
-        alerts.notify(db, "critical" if s.risk.emergency_stop else "info", "risk",
-                      "Emergency stop " + ("ENGAGED" if s.risk.emergency_stop else "released"), "Changed from Settings")
     return get_settings(db)
+
+
+class StopIn(BaseModel):
+    engage: bool
+
+
+@router.post("/risk/emergency-stop")
+async def emergency_stop(body: StopIn, db: Session = Depends(get_db)):
+    s = settings_store.load(db)
+    s.risk.emergency_stop = body.engage
+    settings_store.save(db, s)
+    if body.engage:
+        await agent_svc.runner.stop("Agent stopped: emergency stop engaged")
+        alerts.notify(db, "critical", "risk", "Emergency stop ENGAGED", "Agent stopped; no trade can be authorized until released.")
+    else:  # releasing starts a fresh drawdown baseline, otherwise the old peak would re-engage the stop within a minute
+        settings_store.set_flag(db, "dd_baseline", datetime.now(timezone.utc).isoformat())
+        alerts.notify(db, "info", "risk", "Emergency stop released", "Drawdown is now measured from the current equity.")
+    return {"emergency_stop": body.engage}
 
 
 class SecretIn(BaseModel):
@@ -241,11 +257,11 @@ async def analyze_now(market_id: str, db: Session = Depends(get_db)):
     try:
         d = await agent_svc.analyze_market(db, m)
     except estimator.EstimatorUnavailable as e:
-        raise HTTPException(409, f"{e} — add a key in Settings → Agent")
+        raise HTTPException(409, f"{e} — add a key in Settings → Agent") from e
     except ValueError as e:
-        raise HTTPException(502, f"The model's answer could not be used: {e}")
+        raise HTTPException(502, f"The model's answer could not be used: {e}") from e
     except Exception as e:
-        raise HTTPException(502, f"Analysis failed: {e}")
+        raise HTTPException(502, f"Analysis failed: {e}") from e
     return iso(d)
 
 
@@ -316,7 +332,7 @@ def tx_authorize(tid: int, body: AuthIn, db: Session = Depends(get_db)):
     try:
         return transactions.view(transactions.authorize(db, tx, body.address, body.signature))
     except transactions.TxError as e:
-        raise HTTPException(e.status, str(e))
+        raise HTTPException(e.status, str(e)) from e
 
 
 @router.post("/transactions/{tid}/reject")
@@ -324,7 +340,7 @@ def tx_reject(tid: int, db: Session = Depends(get_db)):
     try:
         return transactions.view(transactions.reject(db, _tx_or_404(db, tid)))
     except transactions.TxError as e:
-        raise HTTPException(e.status, str(e))
+        raise HTTPException(e.status, str(e)) from e
 
 
 class ManualIn(BaseModel):
@@ -398,7 +414,7 @@ def wallet_verify(body: WalletVerifyIn, db: Session = Depends(get_db)):
     try:
         signer = wallet_check.verify(body.address, body.nonce, body.issued_at, body.signature, w.default_chain_id)
     except wallet_check.CheckError as e:
-        raise HTTPException(e.status, str(e))
+        raise HTTPException(e.status, str(e)) from e
     allowed = w.allowed_address
     return {"ok": True, "signer": signer, "chain_id": w.default_chain_id,
             "allowed_signer_ok": (not allowed) or allowed.lower() == signer.lower(), "allowed_signer": allowed or None}
@@ -459,9 +475,12 @@ def recording_export(db: Session = Depends(get_db)):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(cols + [f"flow_{k}" for k in flow_k] + [f"spot_{k}" for k in spot_k])
+    def safe(x):  # market titles come from the internet: a cell starting with = + - @ would run as a formula in Excel/Numbers
+        return "'" + x if isinstance(x, str) and x[:1] in ("=", "+", "-", "@", "\t", "\r") else x
+
     for r in db.query(MarketSnapshot).order_by(MarketSnapshot.id).yield_per(500):
         v = snapshots.view(r)
-        w.writerow([v[c] for c in cols] + [(r.flow or {}).get(k) for k in flow_k] + [(r.spot or {}).get(k) for k in spot_k])
+        w.writerow([safe(v[c]) for c in cols] + [(r.flow or {}).get(k) for k in flow_k] + [(r.spot or {}).get(k) for k in spot_k])
     return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=cryptoscope_snapshots.csv"})
 
 

@@ -159,7 +159,7 @@ export default function SettingsPage() {
               {num("risk.max_depth_pct", "Max % of book depth", "Order size vs. liquidity within 5¢ of the touch")}
               {num("risk.max_drawdown_pct", "Max drawdown (%)", "From peak equity; reaching it engages the emergency stop automatically")}
             </CardBody>
-              <div className="px-5 pb-5">{sw("risk.emergency_stop", "Emergency stop", "Halts the agent and blocks all authorizations")}</div>
+              <div className="px-5 pb-5 text-[12.5px] text-mute">Emergency stop is controlled from the red button in the top bar or the Risk Management page (not from this form, so a stale page can never switch it off). Releasing it starts a fresh drawdown baseline.</div>
             </Card>
           )}
           {sec === "risk" && (

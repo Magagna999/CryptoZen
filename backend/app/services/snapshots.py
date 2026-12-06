@@ -5,7 +5,7 @@ money flow honestly is to record them as they happen. Every snapshot is later la
 Every component is optional: a failure is stored in `errors` instead of blocking the caller.
 """
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 

@@ -94,7 +94,7 @@ async def estimate(market: dict, api_key: str, provider: str = "anthropic", mode
                 await http.aclose()
             text = "".join(b.get("text", "") for b in data.get("content", []))
     except ApiError as e:
-        raise _friendly(provider, e)
+        raise _friendly(provider, e) from e
     out = parse_estimate(text)
     out["model"] = f"{provider}:{model}"
     return out

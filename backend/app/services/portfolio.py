@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from .. import settings_store
 from ..models import EquitySnapshot, Position
 from ..polymarket.service import markets
+from ..timeutil import as_utc
 from .groups import group_key
 
 
@@ -57,7 +58,7 @@ def summary(db: Session) -> dict:
     base = snap.equity if snap else start
     daily = equity - base
     realized_today = sum(
-        p.realized_pnl or 0 for p in closed if p.closed_at and p.closed_at.astimezone(timezone.utc) >= day_ago
+        p.realized_pnl or 0 for p in closed if p.closed_at and as_utc(p.closed_at) >= day_ago
     )
     return {
         "starting_capital": start, "cash": cash, "positions_value": positions_value, "equity": equity,
@@ -72,7 +73,7 @@ def summary(db: Session) -> dict:
 
 def take_snapshot(db: Session, min_gap_seconds: int = 240):
     last = db.query(EquitySnapshot).order_by(EquitySnapshot.ts.desc()).first()
-    if last and (datetime.now(timezone.utc) - last.ts.astimezone(timezone.utc)).total_seconds() < min_gap_seconds:
+    if last and (datetime.now(timezone.utc) - as_utc(last.ts)).total_seconds() < min_gap_seconds:
         return
     s = summary(db)
     db.add(EquitySnapshot(equity=s["equity"], cash=s["cash"], positions_value=s["positions_value"]))
@@ -87,9 +88,16 @@ def position_group(pos: Position) -> str:
 
 
 def drawdown(db: Session) -> dict:
-    """Peak-to-current equity drop. Peak = highest of starting capital, recorded snapshots and now."""
+    """Peak-to-current equity drop. Peak = highest of starting capital, recorded snapshots and now - unless the user
+    released an emergency stop, which starts a NEW baseline (otherwise the old peak would re-trigger the stop forever)."""
     s = summary(db)
-    peak = max(s["starting_capital"], s["equity"], db.query(func.max(EquitySnapshot.equity)).scalar() or 0.0)
+    base = settings_store.get_flag(db, "dd_baseline")
+    q = db.query(func.max(EquitySnapshot.equity))
+    if base:
+        since = as_utc(datetime.fromisoformat(base))
+        peak = max(s["equity"], q.filter(EquitySnapshot.ts >= since).scalar() or 0.0)
+    else:
+        peak = max(s["starting_capital"], s["equity"], q.scalar() or 0.0)
     return {"peak": peak, "equity": s["equity"], "pct": (peak - s["equity"]) / peak * 100 if peak else 0.0}
 
 

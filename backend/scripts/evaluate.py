@@ -15,7 +15,6 @@ import bisect
 import csv
 import json
 import math
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -160,12 +159,12 @@ def report(df, horizon):
     print(f"    train {datetime.fromtimestamp(train['T'].min(), timezone.utc):%Y-%m-%d}..{datetime.fromtimestamp(train['T'].max(), timezone.utc):%Y-%m-%d}   "
           f"test {datetime.fromtimestamp(test['T'].min(), timezone.utc):%Y-%m-%d}..{datetime.fromtimestamp(test['T'].max(), timezone.utc):%Y-%m-%d}   YES rate test {test['y'].mean():.1%}")
     y = test["y"].to_numpy()
-    base_b, base_l = brier(test["p_mkt"].to_numpy(), y), logloss(test["p_mkt"].to_numpy(), y)
+    base_b = brier(test["p_mkt"].to_numpy(), y)
     m, lo, hi, ncl = cluster_ci(test, base_b)
     print(f"  market price   Brier {m:.4f} [{lo:.4f},{hi:.4f}]   logloss {logloss(test['p_mkt'].to_numpy(), y).mean():.4f}")
 
     # barrier model on the parseable subset
-    sub_tr, sub_te = train[train.p_bar.notna()], test[test.p_bar.notna()]
+    sub_te = test[test.p_bar.notna()]
     if len(sub_te) > 30:
         ys = sub_te["y"].to_numpy()
         d_b = brier(sub_te["p_mkt"].to_numpy(), ys) - brier(sub_te["p_bar"].to_numpy(), ys)  # >0 => barrier better

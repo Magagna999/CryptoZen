@@ -3,7 +3,7 @@
 Order placement endpoints require L1/L2 authentication and are intentionally NOT implemented here:
 wallet / trading code lives outside this package.
 """
-from .http import ApiClient, ApiError, NotFound
+from .http import ApiClient, NotFound
 from .models import OrderBook, PricePoint, _num
 
 INTERVALS = {"max", "all", "1m", "1w", "1d", "6h", "1h"}  # per OpenAPI spec for /prices-history

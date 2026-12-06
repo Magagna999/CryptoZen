@@ -1,5 +1,4 @@
 import asyncio
-import json
 import time
 
 import httpx
@@ -14,7 +13,7 @@ from app.polymarket.http import ApiClient
 from app.polymarket.models import Market
 from app.polymarket.service import markets
 from app.services import agent, snapshots
-from app.polymarket.models import OrderBook, PublicTrade
+from app.polymarket.models import OrderBook
 
 from .fixtures import BOOK, COND, NO_TOK, YES_TOK, gamma_event, gamma_market
 

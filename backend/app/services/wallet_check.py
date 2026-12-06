@@ -52,7 +52,7 @@ def verify(address: str, nonce: str, issued_at: str, signature: str, chain_id: i
     try:
         signer = Account.recover_message(encode_typed_data(full_message=td), signature=signature)
     except Exception:
-        raise CheckError("Signature is malformed or does not match the challenge (wrong network or altered message?)")
+        raise CheckError("Signature is malformed or does not match the challenge (wrong network or altered message?)") from None
     if signer.lower() != address.lower():
         raise CheckError(f"Signature was made by {signer}, not by the connected address {address}", 403)
     return signer

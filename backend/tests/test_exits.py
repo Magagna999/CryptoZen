@@ -1,5 +1,6 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+import time
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
@@ -37,6 +38,7 @@ def fresh():
     markets.cache.markets = {m["id"]: m for m in (mk("1"), mk("2", "Will Bitcoin be above $95,000 on January 15, 2027?", end="2027-01-15T00:00:00Z"),
                                                   mk("3", "Will Ethereum be above $4,000 on December 31, 2026?"))}
     markets.cache.fetched_at = 1e12
+    markets.cache.last_ok = time.time()  # fresh data: exits refuse to act on stale prices
 
 
 CFG = ExitSettings()  # enabled, stop 50%, no take-profit, pre-resolution 12h

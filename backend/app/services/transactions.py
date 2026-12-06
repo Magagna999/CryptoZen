@@ -3,14 +3,14 @@
 Live on-chain execution would need Polymarket CLOB L1/L2 credentials and signed orders; it is not
 implemented, so `execution_mode=live` is refused with a clear error instead of pretending.
 """
-from datetime import datetime, timezone
+from datetime import datetime
 
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 from sqlalchemy.orm import Session
 
 from .. import settings_store
-from ..models import Decision, Position, Transaction
+from ..models import Position, Transaction
 from ..polymarket.service import markets
 from . import alerts, fees, liquidity, portfolio, risk
 from .groups import group_key
@@ -73,7 +73,7 @@ def authorize(db: Session, tx: Transaction, address: str, signature: str) -> Tra
     try:
         signer = recover(typed_data(tx, chain), signature)
     except Exception:
-        raise TxError("Signature is malformed or does not match this transaction")
+        raise TxError("Signature is malformed or does not match this transaction") from None
     if signer.lower() != address.lower():
         raise TxError("Signature was not produced by the connected address", 403)
     allowed = cfg.wallet.allowed_address

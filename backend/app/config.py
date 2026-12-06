@@ -18,6 +18,7 @@ class Env(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-flash"
     etherscan_api_key: str = ""
+    allowed_hosts: str = "localhost,127.0.0.1,::1"  # Host headers accepted (blocks DNS-rebinding); add your LAN name if you expose the app
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     market_cache_seconds: int = 45
     frontend_dist: str = str(ROOT.parent / "frontend" / "dist")

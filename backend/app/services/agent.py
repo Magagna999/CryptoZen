@@ -18,6 +18,7 @@ from ..marketdata.question import market_kind
 from ..models import AgentLog, Decision, LlmCall, MarketSnapshot, Position, Transaction
 from ..polymarket.service import markets
 from . import alerts, decision, estimator, exits, liquidity, portfolio, risk, snapshots, transactions
+from ..timeutil import as_utc
 from .groups import group_key
 
 log = logging.getLogger(__name__)
@@ -233,7 +234,7 @@ def plan_cycle(db: Session) -> dict:
             continue
         prev = last.get(m["id"])
         if prev is not None:
-            age_min = (now - prev.created_at.astimezone(timezone.utc)).total_seconds() / 60
+            age_min = (now - as_utc(prev.created_at)).total_seconds() / 60
             moved = abs(m["yes_price"] - prev.p_market) >= a.reanalyze_min_move and age_min >= a.reanalyze_min_gap_minutes
             if not moved:  # within reanalyze_after_minutes (the query window) and the price has not moved enough
                 out["skipped"]["unchanged since last analysis"] += 1
@@ -265,7 +266,7 @@ async def sync_once():
     with SessionLocal() as db:
         ids = {p.market_id for p in db.query(Position).filter(Position.status == "open").all()}
         ids |= {d.market_id for d in db.query(Decision).filter(Decision.resolved_outcome.is_(None)).all()
-                if d.market_end and d.market_end <= datetime.now(timezone.utc).replace(tzinfo=d.market_end.tzinfo)}
+                if d.market_end and as_utc(d.market_end) <= datetime.now(timezone.utc)}
         ids |= {r[0] for r in db.query(MarketSnapshot.market_id).filter(MarketSnapshot.resolved_yes.is_(None)).distinct().limit(400).all()
                 if r[0] not in markets.cache.markets}  # snapshot markets that left the open-market list: check how they ended
         for mid in list(ids)[:40]:
@@ -278,7 +279,9 @@ async def sync_once():
             if m:
                 p.last_price = m["yes_price"] if p.outcome == "YES" else m["no_price"]
         db.commit()
-        exits.run_exits(db, markets.cache.markets)  # risk-reducing, so it also runs during an emergency stop
+        age = markets.status()["age_seconds"]
+        if age is not None and age <= 300:  # never sell on stale prices (API outage): the paper fill would be fiction
+            exits.run_exits(db, markets.cache.markets)  # risk-reducing, so it also runs during an emergency stop
         portfolio.take_snapshot(db)
         s = portfolio.summary(db)
         cfg = settings_store.load(db)
@@ -292,7 +295,7 @@ async def sync_once():
             await runner.stop("Agent stopped: drawdown limit reached")
         if s["daily_pnl"] <= -cfg.risk.max_daily_loss_usd and not cfg.risk.emergency_stop:
             alerts.notify(db, "critical", "risk", "Daily loss limit reached",
-                          f"24h P&L {s['daily_pnl']:.2f} USD vs limit {cfg.risk.max_daily_loss_usd:.2f}. New trades are blocked.")
+                          f"24h P&L {s['daily_pnl']:.2f} USD vs limit {cfg.risk.max_daily_loss_usd:.2f}. New trades are blocked.", dedupe_minutes=360)
 
 
 def settle(db: Session, market_id: str, resolved_yes: int):
