@@ -12,6 +12,9 @@ class WalletSettings(BaseModel):
 
 
 class AgentSettings(BaseModel):
+    provider: str = Field("anthropic", pattern="^(anthropic|deepseek)$")
+    model: str = Field("", max_length=80)  # empty -> provider default
+    thinking: bool = False  # DeepSeek thinking mode (slower, costlier); ignored by other providers
     interval_minutes: int = Field(15, ge=1, le=1440)
     markets_per_cycle: int = Field(5, ge=1, le=25)
     reanalyze_after_minutes: int = Field(180, ge=5, le=10080)

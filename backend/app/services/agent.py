@@ -19,8 +19,19 @@ from . import alerts, decision, estimator, portfolio, risk, snapshots, transacti
 log = logging.getLogger(__name__)
 
 
+def provider_cfg(db: Session) -> dict:
+    a = settings_store.load(db).agent
+    key = settings_store.get_secret(db, a.provider) or (env.deepseek_api_key if a.provider == "deepseek" else env.anthropic_api_key)
+    return {"provider": a.provider, "model": a.model, "thinking": a.thinking, "key": key}
+
+
 def api_key(db: Session) -> str:
-    return settings_store.get_secret(db, "anthropic") or env.anthropic_api_key
+    return provider_cfg(db)["key"]
+
+
+def estimator_status(db: Session) -> dict:
+    c = provider_cfg(db)
+    return estimator.status(c["provider"], c["key"], c["model"])
 
 
 def agent_log(db: Session, msg: str, level="info"):
@@ -31,13 +42,14 @@ def agent_log(db: Session, msg: str, level="info"):
 async def analyze_market(db: Session, m: dict) -> Decision:
     """Estimate, evaluate, risk-check and (if warranted) propose a transaction for one market."""
     cfg = settings_store.load(db)
-    est = await estimator.estimate(m, api_key(db))
+    c = provider_cfg(db)
+    est = await estimator.estimate(m, c["key"], c["provider"], c["model"], c["thinking"])
     cash = portfolio.summary(db)["cash"]
     ev = decision.evaluate(m, est["probability"], est["confidence"], cfg, cash)
     d = Decision(market_id=m["id"], question=m["question"], p_model=est["probability"], p_market=m["yes_price"],
                  edge=ev["edge"], confidence=est["confidence"], p_low=est["low"], p_high=est["high"],
                  action=ev["action"], size_usd=ev["size_usd"], rationale=est["rationale"], factors=est["factors"],
-                 model=env.anthropic_model, status="no_edge", market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None)
+                 model=est.get("model", ""), status="no_edge", market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None)
     if ev["action"] == "HOLD":
         d.risk_checks = [{"name": "Decision", "passed": True, "detail": ev["reason"]}]
     else:
@@ -119,9 +131,9 @@ class AgentRunner:
             if cfg.risk.emergency_stop:
                 agent_log(db, "Cycle skipped: emergency stop active", "warning")
                 return
-            if not estimator.status(api_key(db))["available"]:
+            if not estimator_status(db)["available"]:
                 agent_log(db, "Cycle skipped: no Anthropic API key configured", "warning")
-                raise RuntimeError("Estimator unavailable: add an Anthropic API key in Settings")
+                raise RuntimeError("Estimator unavailable: add an API key in Settings → Agent")
             cache = await markets.refresh()
             if not cache.markets:
                 raise RuntimeError(f"No market data: {cache.error}")

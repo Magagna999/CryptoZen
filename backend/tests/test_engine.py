@@ -57,7 +57,7 @@ def test_decision_sizing_and_thresholds():
 
 
 def test_full_lifecycle_sign_execute_settle_and_analytics(monkeypatch):
-    async def fake_estimate(m, key):
+    async def fake_estimate(m, key, *a, **k):
         return {"probability": 0.55, "confidence": 0.8, "low": 0.4, "high": 0.7, "rationale": "because", "factors": ["a"]}
 
     monkeypatch.setattr(estimator, "estimate", fake_estimate)

@@ -46,11 +46,11 @@ export interface Health {
 export interface Alert { id: number; created_at: string; severity: "info" | "warning" | "critical"; kind: string; title: string; body: string; read: boolean }
 export interface Settings {
   wallet: { allowed_address: string; default_chain_id: number; execution_mode: "paper" | "live" };
-  agent: { interval_minutes: number; markets_per_cycle: number; reanalyze_after_minutes: number; min_edge: number; min_confidence: number; kelly_fraction: number; max_slippage: number };
+  agent: { provider: "anthropic" | "deepseek"; model: string; thinking: boolean; interval_minutes: number; markets_per_cycle: number; reanalyze_after_minutes: number; min_edge: number; min_confidence: number; kelly_fraction: number; max_slippage: number };
   risk: { starting_capital: number; max_position_usd: number; max_exposure_pct: number; max_daily_loss_usd: number; max_market_concentration_pct: number; max_open_positions: number; emergency_stop: boolean };
   filters: { min_liquidity: number; min_volume: number; max_spread: number; min_days_to_resolution: number; max_days_to_resolution: number; keywords: string };
   notifications: { in_app: boolean; browser: boolean; min_severity: string; on_proposal: boolean; on_risk: boolean; on_transaction: boolean };
   recording: { enabled: boolean; interval_minutes: number; top_n: number; min_liquidity: number };
   preferences: { theme: "dark" | "light"; refresh_seconds: number; currency_decimals: number; compact_numbers: boolean };
-  secrets?: { anthropic_configured: boolean };
+  secrets?: { anthropic_configured: boolean; deepseek_configured: boolean };
 }

@@ -15,6 +15,8 @@ class Env(BaseSettings):
     gamma_api_url: str = "https://gamma-api.polymarket.com"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-flash"
     etherscan_api_key: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     market_cache_seconds: int = 45

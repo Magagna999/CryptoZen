@@ -39,7 +39,7 @@ export default function SettingsPage() {
   const { setTheme } = usePrefs();
   useEffect(() => { if (q.data && !s) setS(q.data); }, [q.data]); // eslint-disable-line
   const save = useAction((v: Settings) => api.put<Settings>("/settings", v), [["/settings"], ["/health"], ["/risk"], ["/portfolio"]], (r) => { setS(r); setTheme(r.preferences.theme); toast("Settings saved", "success"); });
-  const saveKey = useAction((v: string) => api.put("/settings/secret/anthropic", { value: v }), [["/settings"], ["/health"], ["/agent"]], () => { setKey(""); toast("API key stored", "success"); });
+  const saveKey = useAction((v: { provider: string; value: string }) => api.put(`/settings/secret/${v.provider}`, { value: v.value }), [["/settings"], ["/health"], ["/agent"]], () => { setKey(""); toast("API key stored locally", "success"); });
 
   const set = (path: string, v: unknown) => setS((cur) => { if (!cur) return cur; const [a, b] = path.split("."); return { ...cur, [a]: { ...(cur as any)[a], [b]: v } } as Settings; });
   const get = (path: string) => { const [a, b] = path.split("."); return (s as any)?.[a]?.[b]; };
@@ -95,12 +95,28 @@ export default function SettingsPage() {
               {num("agent.max_slippage", "Max slippage", "Fill vs. limit price", "0.005")}
             </CardBody></Card>
             <Card>
-              <CardHeader ai title="AI provider" sub="Estimates come from Anthropic's Claude. No key → no AI features (nothing is simulated)."
-                right={q.data?.secrets?.anthropic_configured ? <Badge tone="pos">Key configured</Badge> : <Badge tone="warn">No key</Badge>} />
-              <CardBody className="flex gap-3 items-end">
-                <div className="flex-1"><Field label="Anthropic API key" hint="Stored in the local database, never sent back to the browser"><Input type="password" autoComplete="off" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} /></Field></div>
-                <Button variant="ai" disabled={key.trim().length < 10} loading={saveKey.isPending} onClick={() => saveKey.mutate(key)}>Save key</Button>
-              </CardBody>
+              {(() => {
+                const prov = s.agent.provider;
+                const label = prov === "deepseek" ? "DeepSeek" : "Anthropic Claude";
+                const configured = prov === "deepseek" ? q.data?.secrets?.deepseek_configured : q.data?.secrets?.anthropic_configured;
+                const defModel = prov === "deepseek" ? "deepseek-flash" : "claude-sonnet-5-5";
+                return (<>
+                  <CardHeader ai title="AI provider" sub="Which LLM produces the probability estimates. With no key there are no AI features (nothing is simulated)."
+                    right={configured ? <Badge tone="pos">{label} key configured</Badge> : <Badge tone="warn">No {label} key</Badge>} />
+                  <CardBody className="space-y-5">
+                    <div className="grid md:grid-cols-3 gap-5">
+                      <Field label="Provider"><Select value={prov} onChange={(e) => { set("agent.provider", e.target.value); set("agent.model", ""); setKey(""); }}><option value="anthropic">Anthropic Claude</option><option value="deepseek">DeepSeek</option></Select></Field>
+                      <Field label="Model" hint={`Empty = default (${defModel})`}><Input className="font-mono text-[12px]" placeholder={defModel} value={s.agent.model} onChange={(e) => set("agent.model", e.target.value.trim())} /></Field>
+                      {prov === "deepseek" && <div className="pt-6">{sw("agent.thinking", "Thinking mode", "Slower and costlier; may improve reasoning")}</div>}
+                    </div>
+                    <p className="text-faint text-[12px]">Changes to provider/model apply after “Save changes”. The key below is stored for the selected provider only.</p>
+                    <div className="flex gap-3 items-end">
+                      <div className="flex-1"><Field label={`${label} API key`} hint="Stored in the local database, never sent back to the browser"><Input type="password" autoComplete="off" placeholder={prov === "deepseek" ? "sk-…" : "sk-ant-…"} value={key} onChange={(e) => setKey(e.target.value)} /></Field></div>
+                      <Button variant="ai" disabled={key.trim().length < 10} loading={saveKey.isPending} onClick={() => saveKey.mutate({ provider: prov, value: key })}>Save key</Button>
+                    </div>
+                  </CardBody>
+                </>);
+              })()}
             </Card>
           </>)}
 

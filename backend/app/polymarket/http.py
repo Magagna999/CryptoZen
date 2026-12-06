@@ -65,14 +65,14 @@ class ApiClient:
                 pass
         return min(self.backoff_max, self.backoff_base * 2**attempt) * (0.5 + random.random() / 2)
 
-    async def request(self, method: str, path: str, *, params=None, json=None):
+    async def request(self, method: str, path: str, *, params=None, json=None, headers=None):
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             resp = None
             try:
                 async with self._sem:
                     self.stats.requests += 1
-                    resp = await self._client.request(method, path, params=params, json=json)
+                    resp = await self._client.request(method, path, params=params, json=json, headers=headers)
             except (httpx.TransportError, httpx.TimeoutException) as e:
                 last = e
             else:
@@ -99,5 +99,5 @@ class ApiClient:
     async def get(self, path, params=None):
         return await self.request("GET", path, params=params)
 
-    async def post(self, path, json=None):
-        return await self.request("POST", path, json=json)
+    async def post(self, path, json=None, headers=None):
+        return await self.request("POST", path, json=json, headers=headers)

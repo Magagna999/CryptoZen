@@ -28,7 +28,7 @@ def health(db: Session = Depends(get_db)):
     cfg = settings_store.load(db)
     return {"ok": True, "time": datetime.now(timezone.utc).isoformat(), "mode": cfg.wallet.execution_mode,
             "emergency_stop": cfg.risk.emergency_stop, "polymarket": markets.status(),
-            "estimator": estimator.status(agent_svc.api_key(db)), "agent": agent_svc.runner.state(),
+            "estimator": agent_svc.estimator_status(db), "agent": agent_svc.runner.state(),
             "unread_alerts": db.query(Alert).filter(Alert.read.is_(False)).count()}
 
 
@@ -132,7 +132,7 @@ class SettingsIn(settings_store.AppSettings):
 
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db)):
-    return {**settings_store.load(db).model_dump(), "secrets": {"anthropic_configured": bool(agent_svc.api_key(db))}}
+    return {**settings_store.load(db).model_dump(), "secrets": {"anthropic_configured": bool(settings_store.get_secret(db, "anthropic") or env.anthropic_api_key), "deepseek_configured": bool(settings_store.get_secret(db, "deepseek") or env.deepseek_api_key)}}
 
 
 @router.put("/settings")
@@ -149,10 +149,12 @@ class SecretIn(BaseModel):
     value: str = Field(max_length=300)
 
 
-@router.put("/settings/secret/anthropic")
-def put_secret(body: SecretIn, db: Session = Depends(get_db)):
-    settings_store.set_secret(db, "anthropic", body.value.strip())
-    return {"anthropic_configured": bool(agent_svc.api_key(db))}
+@router.put("/settings/secret/{provider}")
+def put_secret(provider: str, body: SecretIn, db: Session = Depends(get_db)):
+    if provider not in ("anthropic", "deepseek"):
+        raise HTTPException(404, "Unknown provider")
+    settings_store.set_secret(db, provider, body.value.strip())
+    return get_settings(db)["secrets"]
 
 
 # ------------------------------------------------------------------ portfolio
@@ -205,7 +207,7 @@ async def close_position(pid: int, db: Session = Depends(get_db)):
 @router.get("/agent")
 def agent_state(db: Session = Depends(get_db)):
     cfg = settings_store.load(db)
-    return {**agent_svc.runner.state(), "estimator": estimator.status(agent_svc.api_key(db)), "config": cfg.agent.model_dump(),
+    return {**agent_svc.runner.state(), "estimator": agent_svc.estimator_status(db), "config": cfg.agent.model_dump(),
             "emergency_stop": cfg.risk.emergency_stop}
 
 
@@ -213,8 +215,8 @@ def agent_state(db: Session = Depends(get_db)):
 def agent_start(db: Session = Depends(get_db)):
     if settings_store.load(db).risk.emergency_stop:
         raise HTTPException(423, "Emergency stop is active")
-    if not estimator.status(agent_svc.api_key(db))["available"]:
-        raise HTTPException(409, "No Anthropic API key configured — add one in Settings → Agent")
+    if not agent_svc.estimator_status(db)["available"]:
+        raise HTTPException(409, "No API key configured for the selected AI provider — add one in Settings → Agent")
     agent_svc.runner.start()
     return agent_svc.runner.state()
 
@@ -234,6 +236,8 @@ async def analyze_now(market_id: str, db: Session = Depends(get_db)):
         d = await agent_svc.analyze_market(db, m)
     except estimator.EstimatorUnavailable as e:
         raise HTTPException(409, f"{e} — add a key in Settings → Agent")
+    except ValueError as e:
+        raise HTTPException(502, f"The model's answer could not be used: {e}")
     except Exception as e:
         raise HTTPException(502, f"Analysis failed: {e}")
     return iso(d)

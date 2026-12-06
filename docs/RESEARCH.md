@@ -38,7 +38,7 @@ market price.** Crypto-threshold markets look efficiently priced at these horizo
   fresh forward data.
 
 ## Not yet tested
-* The LLM estimator (needs an Anthropic key, and only on markets resolved after the model's knowledge cutoff).
+* The LLM estimator (needs an LLM key - DeepSeek or Anthropic, and only on markets resolved after the model's knowledge cutoff).
 * Non-price markets (regulation, launches, FDV) where an LLM + news could have an edge; no news data yet.
 * Real execution costs: historical order books do not exist in the API and must be recorded going forward.
 

@@ -39,7 +39,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
 
 ## First-run checklist (all in the UI)
 1. **Markets** — live crypto markets appear immediately (no key needed).
-2. **Settings → Agent** — paste an **Anthropic API key** to enable AI estimates and the agent. Without a key the AI
+2. **Settings → Agent** — choose the AI provider (**DeepSeek** or **Anthropic Claude**) and paste its API key to enable AI estimates and the agent. The key is stored only in your local database. Without a key the AI
    pages say *unavailable*; nothing is simulated.
 3. **MetaMask Wallet** — connect MetaMask (switch to Polygon).
 4. **Settings → Risk limits** — set the paper bankroll and limits.
@@ -48,7 +48,7 @@ cd ../backend && .venv/bin/uvicorn app.main:app --port 8000
 
 ## Configuration (`.env`)
 See [`.env.example`](.env.example). All optional: `DATABASE_URL` (PostgreSQL: `docker compose up -d db`),
-`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ETHERSCAN_API_KEY` (on-chain tx history), `GAMMA_API_URL`, `CORS_ORIGINS`.
+`DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default `deepseek-flash`), `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ETHERSCAN_API_KEY` (on-chain tx history), `GAMMA_API_URL`, `CORS_ORIGINS`.
 Preferences, limits and filters are edited in **Settings** and stored in the database.
 
 ## What is real, and what is not (please read)
@@ -66,8 +66,9 @@ Preferences, limits and filters are edited in **Settings** and stored in the dat
 - **Execution is paper trading only.** An authorized trade is filled in a local ledger at the live ask. Placing real
   orders needs Polymarket CLOB L1/L2 authentication and a funded account; the *Live* mode is shown as unavailable
   rather than faked. Your funds are never moved and no private key touches the app.
-- AI estimates require your own Anthropic API key. The estimator is covered by parsing tests but I could not call the
-  Anthropic API from the build sandbox, so **the live LLM call is untested** — expect to verify it with your key.
+- AI estimates require your own key (DeepSeek or Anthropic). Request formats are verified against the official docs and
+  covered by mocked tests, and the real DeepSeek endpoint was reached (authentication error path), but **no successful live
+  LLM call has been made** — verify with your key (Settings -> Agent, then Markets -> Analyze with AI).
 - The agent only **proposes**; it never executes without your signature.
 - PostgreSQL is supported by configuration (SQLAlchemy/psycopg) but was **not exercised** in testing (SQLite was).
 - Only 2-outcome markets are supported (multi-outcome markets are skipped and counted).

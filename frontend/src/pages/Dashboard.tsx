@@ -46,7 +46,7 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardHeader title="Recent AI decisions" ai right={<Link to="/agent" className="text-info text-[12px] hover:underline">All →</Link>} />
-              <Async q={dash} empty={{ when: (x) => !x.decisions.length, node: <Empty icon={<Bot size={20} />} title="No decisions yet" sub={d?.agent.running ? "The agent will record its first analysis shortly." : "Start the AI agent (needs an Anthropic API key) or analyze a market manually."} action={<Link to="/agent"><Button variant="ai" size="sm">Open AI Agent</Button></Link>} /> }} skeleton={4}>
+              <Async q={dash} empty={{ when: (x) => !x.decisions.length, node: <Empty icon={<Bot size={20} />} title="No decisions yet" sub={d?.agent.running ? "The agent will record its first analysis shortly." : "Start the AI agent (needs an AI provider key) or analyze a market manually."} action={<Link to="/agent"><Button variant="ai" size="sm">Open AI Agent</Button></Link>} /> }} skeleton={4}>
                 {(x) => <div className="divide-y divide-line/60">{x.decisions.slice(0, 6).map((r) => (
                   <div key={r.id} className="px-5 py-3"><div className="truncate font-medium text-[13px]">{r.question}</div>
                     <div className="flex items-center gap-2 mt-1.5 text-[12px]"><Badge tone={r.action === "HOLD" ? "mute" : "ai"}>{r.action.replace("_", " ")}</Badge><span className="text-mute">AI {pct(r.p_model, 0)} · mkt {pct(r.p_market, 0)}</span><span className={`num ml-auto ${tone(r.edge)}`}>{(r.edge * 100).toFixed(1)}%</span></div></div>))}</div>}
