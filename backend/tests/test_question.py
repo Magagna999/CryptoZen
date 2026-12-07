@@ -18,3 +18,13 @@ from app.marketdata.question import parse_question
 ])
 def test_parse_question(q, expected):
     assert parse_question(q) == expected
+
+
+def test_question_without_dollar_sign_is_a_price_market_not_an_event():
+    from app.marketdata.question import market_kind, parse_question
+
+    assert parse_question("Bitcoin above 60,000 on November 28, 9AM ET?") == ("above", 60000.0)
+    assert parse_question("Will Bitcoin reach 120k in December?") == ("touch_up", 120000.0)
+    assert market_kind({"question": "Ethereum above 2,000 on November 28, 9AM ET?", "assets": ["ETH"]}) == "price"
+    assert parse_question("Will the Fed rate be above 4% in March?") == (None, None)       # a rate, not a price
+    assert market_kind({"question": "Over $40M committed to the Jumper public sale?", "assets": []}) == "event"

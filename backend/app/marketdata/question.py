@@ -3,12 +3,14 @@ import re
 
 _VALUATION = re.compile(r"\b(fdv|market ?cap|valuation|tvl|ipo|airdrop|tge|launch|listing|committed|raise[sd]?)\b", re.I)
 _STRIKE = re.compile(r"\$\s*([\d\.]+)\s*([km]?)\b")
+# newer questions drop the "$": "Bitcoin above 60,000 on November 28, 9AM ET?"  (a % is a rate, not a price)
+_BARE_STRIKE = re.compile(r"\b(?:above|below|over|under|reach|hit|dip to|fall to|drop to|greater than|less than|higher than|lower than)\s+(\d[\d\.]*)\s*([km]?)\b(?!\s*%)")
 
 
 def parse_question(q: str):
     """-> (kind, strike) for spot-price threshold markets ('above','below','touch_up','touch_down'), else (None, None)."""
     ql = q.lower().replace(",", "")
-    m = _STRIKE.search(ql)
+    m = _STRIKE.search(ql) or _BARE_STRIKE.search(ql)
     if not m or "between" in ql or "up or down" in ql:
         return None, None
     try:
