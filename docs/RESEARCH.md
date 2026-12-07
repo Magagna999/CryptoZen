@@ -53,6 +53,25 @@ Test it later (needs several hundred labelled snapshots, i.e. weeks of the app r
 `python -m scripts.evaluate_forward cryptoscope_snapshots.csv` - tests the "trade against the market when the barrier model
 disagrees" lead at the REAL bid/ask (fees still excluded) with cluster-bootstrap intervals.
 
+## Using only the data we already have: is the price itself mis-calibrated? (2026-12-07)
+`python -m scripts.evaluate_calibration`, `python -m scripts.evaluate_directional`.
+
+**Calibration** (37.9k fresh-price observations, hourly price <= 3h old, exact 0.50 placeholders dropped, 3.6k day-level clusters):
+threshold-price markets are well calibrated at the extremes (< 35% and > 85%: EV ~ 0). In the middle (35-85%) YES looks over-priced:
+price 0.48 -> 43% realised, price 0.75 -> 69%; naive 'buy NO' = +4.6c / +6.1c per share before costs, CIs excluding 0. It survives
+splits by horizon (1d/3d), asset (BTC/ETH/SOL/XRP), first/second half and an out-of-sample rule (+3.6c net at a 2c cost assumption).
+Event markets: 1.4k observations / 443 clusters, nothing significant.
+
+**But it is a directional bet, not a pricing error.** Monthly buy-NO EV vs the Bitcoin monthly return: correlation **-0.87**. Months with BTC
+up lose (Aug-2026 BTC +25%: -11.8c; May-2025 +11%: -21.9c), months with BTC down win (Nov-2026 -23%: +22c). Selling 'above $K' is short
+crypto, and 2025-Q4 to 2026 was a falling market. Quarter-level EV changes sign (2025Q1 -10c, 2026Q3 -6.7c, 2026Q4 +14c); day-level
+clusters overstate independence because consecutive days share one price path. Regression EV = a + b*ret: b = -0.76 (each +10% BTC month
+costs 7.6c per NO share); the direction-free part a = **+3.1c, 95% CI [0.0, +5.4c]**, before spread and fees - indistinguishable from zero
+after costs. 'Between' (range) and touch_down markets show no bias.
+
+**Conclusion:** with only the data we hold there is no reliable edge. The earlier 'buy NO when the model is 5pp below the market' lead is
+largely this same short-crypto exposure and should be treated as closed. Caveat: only ~20 months of regime (mostly bearish).
+
 ## Cross-market consistency: strike ladders (2026-12-06)
 **Idea.** In one event, a harder strike can never be more likely than an easier one ("BTC above $95k" <= "above $90k"). If
 p_hard > p_easy, BUY YES(easy) + BUY NO(hard) pays >= $1 in *every* outcome and costs 1 - (p_hard - p_easy): an arbitrage that needs
