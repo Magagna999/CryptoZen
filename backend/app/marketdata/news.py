@@ -199,17 +199,21 @@ class NewsClient:
             finally:
                 self._last[provider] = self._clock()
 
-    async def _google(self, query: str, days: int) -> list[NewsItem]:
-        return parse_rss(await self.google.get_text("/rss/search", {"q": f"{query} when:{days}d", "hl": "en-US", "gl": "US", "ceid": "US:en"}), "google")
+    async def _google(self, query: str, days: int, as_of: datetime | None = None) -> list[NewsItem]:
+        window = f"when:{days}d" if as_of is None else f"after:{(as_of - timedelta(days=days)).date()} before:{(as_of + timedelta(days=1)).date()}"  # historical: explicit dates
+        return parse_rss(await self.google.get_text("/rss/search", {"q": f"{query} {window}", "hl": "en-US", "gl": "US", "ceid": "US:en"}), "google")
 
     async def _cointelegraph(self) -> list[NewsItem]:
         return parse_rss(await self.cointelegraph.get_text("/rss"), "cointelegraph")
 
-    async def _gdelt(self, query: str, days: int) -> list[NewsItem]:
-        return parse_gdelt(await self.gdelt.get("/api/v2/doc/doc", {"query": query, "mode": "artlist", "format": "json", "maxrecords": 25, "sort": "datedesc", "timespan": f"{days}d"}))
+    async def _gdelt(self, query: str, days: int, as_of: datetime | None = None) -> list[NewsItem]:
+        win = {"timespan": f"{days}d"} if as_of is None else {"startdatetime": (as_of - timedelta(days=days)).strftime("%Y%m%d%H%M%S"), "enddatetime": as_of.strftime("%Y%m%d%H%M%S")}
+        return parse_gdelt(await self.gdelt.get("/api/v2/doc/doc", {"query": query, "mode": "artlist", "format": "json", "maxrecords": 25, "sort": "datedesc", **win}))
 
     async def fetch(self, market: dict, providers: list[str], lookback_days: int = 7, max_items: int = 8, as_of: datetime | None = None) -> tuple[list[NewsItem], list[str]]:
-        """Headlines about a market from the chosen providers, newest first. Never raises: failures are returned as messages."""
+        """Headlines about a market from the chosen providers, newest first. Never raises: failures are returned as messages.
+        With as_of set (a past moment) the providers are asked for that explicit date window; Cointelegraph's feed only shows the latest items."""
+        hist = as_of is not None and _utc(as_of) < datetime.now(timezone.utc) - timedelta(hours=12)
         as_of = _utc(as_of) if as_of else datetime.now(timezone.utc)
         query, terms, errors, items = build_query(market), key_terms(market), [], []
         if not query:
@@ -217,10 +221,10 @@ class NewsClient:
         for p in providers:
             try:
                 if p == "google":
-                    items += await self._paced(p, lambda: self._google(query, lookback_days))
+                    items += await self._paced(p, lambda: self._google(query, lookback_days, as_of if hist else None))
                 elif p == "gdelt":
-                    items += await self._paced(p, lambda: self._gdelt(query, lookback_days))
-                elif p == "cointelegraph":
+                    items += await self._paced(p, lambda: self._gdelt(query, lookback_days, as_of if hist else None))
+                elif p == "cointelegraph" and not hist:  # its feed has no date window: in a backtest it would show today's news
                     items += [i for i in await self._paced(p, self._cointelegraph) if relevant(i, terms)]
             except Exception as e:
                 errors.append(f"{p}: {type(e).__name__}: {str(e)[:100]}")

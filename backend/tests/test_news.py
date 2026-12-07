@@ -312,3 +312,22 @@ def test_api_preview_settings_validation_and_control_hidden(stub_news):
         assert [d["arm"] for d in shown] == ["news"]                                                    # control runs never show as decisions
         assert len(c.get("/api/decisions?include_control=true").json()) == 2
         assert c.get("/api/analytics/news-ab").json()["resolved"] == 1
+
+
+def test_historical_fetch_uses_explicit_date_window_and_skips_the_undated_feed():
+    import asyncio
+    from datetime import datetime, timezone
+
+    seen = []
+
+    def h(req):
+        seen.append(str(req.url))
+        return httpx.Response(200, text=rss([]))
+
+    async def nosleep(_):
+        pass
+
+    c = N.NewsClient(transport=httpx.MockTransport(h), sleep=nosleep)
+    m = {"id": "x", "question": "Will MicroStrategy announce selling any Bitcoin July 7-13?", "event_title": ""}
+    asyncio.run(c.fetch(m, ["google", "cointelegraph"], 7, 8, datetime(2026, 7, 10, tzinfo=timezone.utc)))
+    assert len(seen) == 1 and "after%3A2026-07-03" in seen[0] and "before%3A2026-07-11" in seen[0] and "when%3A" not in seen[0]  # cointelegraph skipped
