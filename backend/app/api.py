@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from . import settings_store
@@ -267,8 +268,10 @@ async def analyze_now(market_id: str, db: Session = Depends(get_db)):
 
 @router.get("/decisions")
 def decisions(limit: int = Query(50, le=500), status: str | None = None, market_id: str | None = None,
-              latest_per_market: bool = False, db: Session = Depends(get_db)):
+              latest_per_market: bool = False, include_control: bool = False, db: Session = Depends(get_db)):
     q = db.query(Decision).order_by(Decision.created_at.desc())
+    if not include_control:  # control runs exist only to measure the news; they are never decisions
+        q = q.filter(or_(Decision.arm.is_(None), Decision.arm != "control"))
     if status:
         q = q.filter(Decision.status == status)
     if market_id:
@@ -376,6 +379,24 @@ def risk_overview(db: Session = Depends(get_db)):
         "drawdown": portfolio.drawdown(db),
         "alerts": [iso(a) for a in db.query(Alert).filter(Alert.kind == "risk").order_by(Alert.created_at.desc()).limit(20).all()],
     }
+
+
+@router.get("/analytics/news-ab")
+def analytics_news_ab(db: Session = Depends(get_db)):
+    return analytics.news_ab(db)
+
+
+@router.get("/news/preview")
+async def news_preview(market_id: str, refresh: bool = False, db: Session = Depends(get_db)):
+    """Exactly what the AI would read for this market (free: no LLM call)."""
+    from .marketdata.news import build_query, key_terms
+    from .services import news as news_svc
+
+    m = await _market(market_id)
+    cfg = settings_store.load(db).news
+    items, errors, cached = await news_svc.get_news(db, m, cfg, force=refresh)
+    return {"query": build_query(m), "terms": key_terms(m), "providers": cfg.providers, "from_cache": cached, "errors": errors,
+            "used_for_ai": cfg.enabled and agent_svc.market_kind(m) == "event", "items": [i.to_json() for i in items]}
 
 
 @router.get("/analytics")

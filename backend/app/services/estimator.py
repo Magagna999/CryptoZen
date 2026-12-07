@@ -32,6 +32,13 @@ DEFAULT_MODEL = {"anthropic": lambda: env.anthropic_model, "deepseek": lambda: e
 _transport: httpx.AsyncBaseTransport | None = None  # tests inject a mock transport here
 
 
+NEWS_NOTE = (
+    " You are also given recent news HEADLINES (most recent first, UTC timestamps; headlines only, they may be incomplete, repetitive or irrelevant). "
+    "Treat them as evidence about what has happened recently, weigh how reliable the source is, ignore irrelevant ones, and do not assume that "
+    "the absence of news means nothing happened."
+)
+
+
 class EstimatorUnavailable(Exception):
     pass
 
@@ -45,11 +52,15 @@ def status(provider: str, api_key: str, model: str = "") -> dict:
             "reason": None if api_key else f"No {provider.capitalize()} API key configured (Settings → Agent, or the .env file)."}
 
 
-def _user_prompt(market: dict) -> str:
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return (f"Today is {now}.\nMarket question: {market['question']}\nEvent: {market.get('event_title') or '-'}\n"
+def _user_prompt(market: dict, news: list | None = None) -> str:
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    block = ""
+    if news:
+        lines = [f"- {n.published_at:%Y-%m-%d %H:%M} UTC | {n.source or n.provider} | {n.title}" for n in news]
+        block = "\nRecent news headlines:\n" + "\n".join(lines) + "\n"
+    return (f"Now it is {now}.\nMarket question: {market['question']}\nEvent: {market.get('event_title') or '-'}\n"
             f"Resolution date: {market.get('end_date') or 'unknown'}\n"
-            f"Resolution criteria / description:\n{(market.get('description') or '')[:2500]}\n\nAnswer with the json object only.")
+            f"Resolution criteria / description:\n{(market.get('description') or '')[:2500]}\n{block}\nAnswer with the json object only.")
 
 
 def _friendly(provider: str, e: ApiError) -> RuntimeError:
@@ -63,16 +74,17 @@ def _friendly(provider: str, e: ApiError) -> RuntimeError:
     return RuntimeError(f"{provider.capitalize()} API {e.status}{' — ' + hint if hint else ''}: {detail[:160]}")
 
 
-async def estimate(market: dict, api_key: str, provider: str = "anthropic", model: str = "", thinking: bool = False) -> dict:
+async def estimate(market: dict, api_key: str, provider: str = "anthropic", model: str = "", thinking: bool = False, news: list | None = None) -> dict:
     if not api_key:
         raise EstimatorUnavailable(f"No {provider.capitalize()} API key configured")
     model = model_for(provider, model)
-    user = _user_prompt(market)
+    user = _user_prompt(market, news)
+    system = SYSTEM + (NEWS_NOTE if news else "")
     try:
         if provider == "deepseek":
             http = ApiClient("https://api.deepseek.com", transport=_transport, timeout=120, max_retries=2)
             body = {"model": model, "max_tokens": 4000 if thinking else 800, "response_format": {"type": "json_object"},
-                    "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                     "thinking": {"type": "enabled" if thinking else "disabled"}}
             if not thinking:
                 body["temperature"] = 0.3  # not supported in thinking mode
@@ -87,7 +99,7 @@ async def estimate(market: dict, api_key: str, provider: str = "anthropic", mode
         else:
             http = ApiClient("https://api.anthropic.com", transport=_transport, timeout=90, max_retries=2)
             try:
-                data = await http.post("/v1/messages", {"model": model, "max_tokens": 700, "system": SYSTEM,
+                data = await http.post("/v1/messages", {"model": model, "max_tokens": 700, "system": system,
                                                          "messages": [{"role": "user", "content": user}]},
                                        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"})
             finally:

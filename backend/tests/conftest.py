@@ -21,7 +21,7 @@ def clean_state():
 
     init_db()
     with SessionLocal() as db:
-        for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs", "market_snapshots", "llm_calls", "ladder_scans"):
+        for t in ("positions", "transactions", "decisions", "alerts", "equity_snapshots", "settings", "agent_logs", "market_snapshots", "llm_calls", "ladder_scans", "news_cache"):
             db.execute(text(f"DELETE FROM {t}"))
         db.commit()
     agent.runner.running, agent.runner.current, agent.runner.idle_reason = False, None, None

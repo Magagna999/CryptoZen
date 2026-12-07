@@ -1,13 +1,15 @@
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from "recharts";
-import { Async, Card, CardHeader, ChartTip, Empty, PageHeader, Stat, Table, Td, Th, Unavailable } from "../components/ui";
+import { Async, Badge, Card, CardHeader, ChartTip, Empty, PageHeader, Stat, Table, Td, Th, Unavailable } from "../components/ui";
 import { pct, signedUsd, usd } from "../lib/format";
 import { useApi } from "../lib/hooks";
+import type { NewsAB } from "../lib/types";
 
 interface A { resolved_predictions: number; brier_model: number | null; brier_market: number | null; log_loss_model: number | null; log_loss_market: number | null; calibration: { bin: string; predicted: number; observed: number; n: number }[]; closed_trades: number; win_rate: number | null; avg_win: number | null; avg_loss: number | null; realized_pnl: number; max_drawdown: { usd: number; pct: number } | null; equity_points: number; pnl_series: { ts: string; cumulative_pnl: number }[]; models: { model: string; n: number; brier: number }[] }
 
 export default function Analytics() {
   const q = useApi<A>("/analytics");
   const eq = useApi<{ ts: string; equity: number }[]>("/portfolio/equity");
+  const ab = useApi<NewsAB>("/analytics/news-ab");
   const a = q.data;
   const f = (n: number | null | undefined, d = 4) => (n == null ? "—" : n.toFixed(d));
   const better = a && a.brier_model != null && a.brier_market != null ? a.brier_model < a.brier_market : null;
@@ -36,6 +38,16 @@ export default function Analytics() {
           {!a?.models.length ? <Empty title="No scored models yet" sub="Each model is scored once its predictions resolve." /> : <Table><thead><tr><Th>Model</Th><Th right>Resolved</Th><Th right>Brier</Th></tr></thead><tbody>{a.models.map((m) => <tr key={m.model}><Td mono>{m.model}</Td><Td right mono>{m.n}</Td><Td right mono>{f(m.brier)}</Td></tr>)}</tbody></Table>}
           {a && a.closed_trades > 0 && <div className="px-5 pb-5 grid grid-cols-2 gap-3 text-[12.5px]"><div className="rounded-xl bg-raised p-3"><div className="label">Avg win</div><div className="num mt-1 text-pos">{signedUsd(a.avg_win)}</div></div><div className="rounded-xl bg-raised p-3"><div className="label">Avg loss</div><div className="num mt-1 text-neg">{signedUsd(a.avg_loss)}</div></div></div>}</Card>
       </div>
+      <Card className="mt-5"><CardHeader ai title="Do news help the AI?" sub="Same question asked twice: with headlines, and without (control, never traded). Compared on markets that have since resolved." />
+        <div className="px-5 pb-5">
+          {!ab.data ? <div className="text-mute">Loading…</div> : ab.data.resolved === 0 ? (
+            <div className="text-mute text-[12.5px]">No result yet. {ab.data.news_runs} news analyses, {ab.data.pairs} with a control; {ab.data.pending} pairs are waiting for their market to resolve. A fair answer needs at least {ab.data.min_for_conclusion} resolved pairs on 15+ different markets — event markets take weeks or months to resolve, so this will take time.</div>
+          ) : (<div className="space-y-3">
+            <div className="grid sm:grid-cols-4 gap-3">{[["Resolved pairs", `${ab.data.resolved} (${ab.data.markets} markets)`], ["Brier with news", f(ab.data.brier_news)], ["Brier without news", f(ab.data.brier_control)], ["Market price", f(ab.data.brier_market)]].map(([l, v]) => <div key={l as string} className="rounded-xl bg-raised p-3"><div className="label">{l}</div><div className="num text-[16px] font-semibold mt-1">{v}</div></div>)}</div>
+            <div className="text-[12.5px]">Improvement from news (Brier, higher = better): <span className="num font-semibold">{ab.data.gain_vs_control! >= 0 ? "+" : ""}{ab.data.gain_vs_control!.toFixed(4)}</span> <span className="text-mute">[{ab.data.gain_ci![0].toFixed(4)}, {ab.data.gain_ci![1].toFixed(4)}]</span> · {ab.data.conclusive ? <Badge tone={ab.data.gain_ci![0] > 0 ? "pos" : ab.data.gain_ci![1] < 0 ? "neg" : "mute"}>{ab.data.gain_ci![0] > 0 ? "news help" : ab.data.gain_ci![1] < 0 ? "news hurt" : "no significant difference"}</Badge> : <Badge tone="warn">too few pairs to conclude</Badge>}</div>
+            <p className="text-faint text-[12px]">Even if news improve the AI, it only matters if the AI then beats the market price: compare “Brier with news” to “Market price”.</p>
+          </div>)}
+        </div></Card>
     </>
   );
 }

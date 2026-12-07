@@ -96,3 +96,17 @@ pairs: **0 incoherent even at the mid, 0 at the touch, 0 profitable after fees**
 barrier / spot / money-flow evaluations this adds noise to the *market* price, which would make a model look *better*, not worse.
 Those studies found no model gain, so their conclusion ("no edge vs the market price") is not weakened, but their absolute Brier
 numbers include this noise. Forward-recorded bid/ask snapshots are the clean data going forward.
+
+## News for event markets (2026-12-07)
+* **Sources verified live:** Google News RSS (searchable; headline + source + UTC pubDate) and Cointelegraph RSS. GDELT DOC API is implemented
+  from its public docs but was unreachable from the build sandbox (connection reset by the egress proxy): unverified.
+* **Coverage on real event markets:** after fixing the query builder (distinctive proper nouns only, quoted multi-word names, identifiers/dates optional,
+  specific words when the only capitalised term is a generic asset name) 9 of 10 sampled event markets returned relevant headlines
+  from the last days (Reuters, Benzinga, BeInCrypto, ...). Two bugs found on the way: over-quoted queries returned nothing; bursts made Google answer
+  HTTP 503, hence request spacing, caching and a 15-minute cool-down per provider.
+* **Independence kept:** headlines about odds / prediction markets are filtered out, so the model is still never shown the market price.
+* **Point-in-time:** every item has a UTC timestamp; `select(as_of=...)` drops anything published later, and the exact headlines used are stored with
+  each decision (`decisions.news`) so any analysis can be replayed.
+* **Open question (not answered):** do headlines improve the forecast? The app runs a paired control (same question without news, ~20% of agent
+  analyses, never traded) and `GET /api/analytics/news-ab` compares Brier scores against outcomes. Until >= 30 pairs on 15+ markets have resolved
+  there is no answer, and event markets resolve over weeks or months. Headlines are public: the market may already reflect them.

@@ -4,6 +4,7 @@ The agent never executes anything by itself: every proposal needs a human review
 """
 import asyncio
 import logging
+import random
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -17,7 +18,9 @@ from collections import Counter
 from ..marketdata.question import market_kind
 from ..models import AgentLog, Decision, LadderScan, LlmCall, MarketSnapshot, Position, Transaction
 from ..polymarket.service import markets
+from ..marketdata.news import dumps as news_dumps
 from . import alerts, decision, estimator, exits, ladders, liquidity, portfolio, risk, snapshots, transactions
+from . import news as news_svc
 from ..timeutil import as_utc
 from .groups import group_key
 
@@ -48,22 +51,44 @@ def calls_24h(db: Session) -> int:
     return db.query(LlmCall).filter(LlmCall.ts >= datetime.now(timezone.utc) - timedelta(hours=24)).count()
 
 
-async def analyze_market(db: Session, m: dict, source: str = "manual") -> Decision:
-    """Estimate, evaluate, risk-check and (if warranted) propose a transaction for one market."""
-    cfg = settings_store.load(db)
+rng = random.Random()
+
+
+async def _llm(db: Session, m: dict, source: str, news=None):
+    """One LLM call, always logged (also when it fails: it may still have cost tokens)."""
     c = provider_cfg(db)
     call = LlmCall(market_id=m["id"], provider=c["provider"], model=c["model"] or estimator.model_for(c["provider"]), source=source, ok=False)
     db.add(call)
     db.commit()
-    est = await estimator.estimate(m, c["key"], c["provider"], c["model"], c["thinking"])  # raises -> call stays ok=False (it may still have cost tokens)
+    est = await estimator.estimate(m, c["key"], c["provider"], c["model"], c["thinking"], news=news)  # raises -> call stays ok=False
     call.ok = True
     db.commit()
+    return est
+
+
+async def analyze_market(db: Session, m: dict, source: str = "manual") -> Decision:
+    """Estimate, evaluate, risk-check and (if warranted) propose a transaction for one market.
+
+    Event markets get recent headlines first. For a share of agent analyses a CONTROL run (same question, no news) is also stored, never
+    traded, so Analytics can measure whether the news actually improve the forecasts once markets resolve."""
+    cfg = settings_store.load(db)
+    use_news = cfg.news.enabled and market_kind(m) == "event"
+    items, news_errors = [], []
+    if use_news:
+        try:
+            items, news_errors, _ = await news_svc.get_news(db, m, cfg.news)
+        except Exception as e:  # news must never block an analysis
+            news_errors = [f"{type(e).__name__}: {str(e)[:100]}"]
+        if news_errors and not items:
+            log.warning("no news for %s: %s", m["id"], news_errors)
+    est = await _llm(db, m, source, items or None)
     cash = portfolio.summary(db)["cash"]
     ev = decision.evaluate(m, est["probability"], est["confidence"], cfg, cash)
     d = Decision(market_id=m["id"], question=m["question"], p_model=est["probability"], p_market=m["yes_price"],
                  edge=ev["edge"], confidence=est["confidence"], p_low=est["low"], p_high=est["high"],
                  action=ev["action"], size_usd=ev["size_usd"], rationale=est["rationale"], factors=est["factors"],
-                 model=est.get("model", ""), status="no_edge", market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None)
+                 model=est.get("model", ""), status="no_edge", market_end=datetime.fromisoformat(m["end_date"]) if m["end_date"] else None,
+                 news=news_dumps(items) if items else None, arm=("news" if items else "no_news") if use_news else None)
     if ev["action"] != "HOLD":  # clamp the stake to what every size-based rule still allows (instead of just rejecting)
         depth = await liquidity.side_depth_usd(m, ev["side"])
         room = risk.size_room(db, m["id"], m, depth)
@@ -93,6 +118,15 @@ async def analyze_market(db: Session, m: dict, source: str = "manual") -> Decisi
         await snapshots.capture(db, m, "decision", d.id)
     except Exception as e:
         log.warning("snapshot failed: %s", e)
+    if source == "agent" and items and cfg.news.control_share > 0 and rng.random() < cfg.news.control_share:
+        try:  # paired control: identical question WITHOUT the headlines; stored for measurement only
+            ce = await _llm(db, m, "agent")
+            db.add(Decision(market_id=m["id"], question=m["question"], p_model=ce["probability"], p_market=m["yes_price"], edge=0.0, confidence=ce["confidence"],
+                            p_low=ce["low"], p_high=ce["high"], action="HOLD", size_usd=0.0, status="control", rationale=ce["rationale"], factors=ce["factors"],
+                            model=ce.get("model", ""), arm="control", pair_of=d.id, market_end=d.market_end, risk_checks=[]))
+            db.commit()
+        except Exception as e:
+            log.warning("control run failed: %s", e)
     if d.tx_id:
         tx = db.get(transactions.Transaction, d.tx_id)
         tx.decision_id = d.id

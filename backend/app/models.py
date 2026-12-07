@@ -39,6 +39,9 @@ class Decision(Base):
     model: Mapped[str] = mapped_column(String(64), default="")
     tx_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), nullable=True)
     resolved_outcome: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 = YES won
+    news: Mapped[list | None] = mapped_column(JSON, nullable=True)  # headlines shown to the model (audit + point-in-time replay)
+    arm: Mapped[str | None] = mapped_column(String(10), nullable=True)  # news / no_news / control (control = same question WITHOUT news, never traded)
+    pair_of: Mapped[int | None] = mapped_column(Integer, nullable=True)  # control decision -> the news decision it is paired with
     market_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -178,3 +181,11 @@ class LadderScan(Base):
     profitable: Mapped[int] = mapped_column(Integer)
     best_net: Mapped[float | None] = mapped_column(Float, nullable=True)
     best: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class NewsCache(Base):
+    __tablename__ = "news_cache"
+    market_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    errors: Mapped[list] = mapped_column(JSON, default=list)

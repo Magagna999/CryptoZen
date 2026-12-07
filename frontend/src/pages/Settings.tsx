@@ -11,6 +11,7 @@ type Rule = { min?: number; max?: number; int?: boolean; gt?: number };
 const RULES: Record<string, Rule> = {
   "agent.interval_minutes": { min: 1, max: 1440, int: true }, "agent.markets_per_cycle": { min: 1, max: 25, int: true }, "agent.reanalyze_after_minutes": { min: 5, max: 10080, int: true },
   "agent.min_edge": { min: 0, max: 0.5 }, "agent.min_confidence": { min: 0, max: 1 }, "agent.kelly_fraction": { gt: 0, max: 1 }, "agent.fixed_stake_usd": { gt: 0 }, "agent.daily_call_budget": { min: 0, int: true }, "agent.reanalyze_min_move": { min: 0, max: 0.5 }, "agent.reanalyze_min_gap_minutes": { min: 1, int: true },
+  "news.lookback_days": { min: 1, max: 30, int: true }, "news.max_items": { min: 1, max: 15, int: true }, "news.cache_hours": { min: 0.1, max: 72 }, "news.control_share": { min: 0, max: 1 },
   "profiles.events.min_days": { min: 0 }, "profiles.events.max_days": { gt: 0 }, "profiles.price.min_days": { min: 0 }, "profiles.price.max_days": { gt: 0 }, "profiles.updown.min_days": { min: 0 }, "profiles.updown.max_days": { gt: 0 }, "agent.max_slippage": { min: 0, max: 0.3 },
   "risk.starting_capital": { gt: 0 }, "risk.max_position_usd": { gt: 0 }, "risk.max_exposure_pct": { gt: 0, max: 100 }, "risk.max_daily_loss_usd": { gt: 0 }, "risk.max_market_concentration_pct": { gt: 0, max: 100 }, "risk.max_open_positions": { min: 1, max: 200, int: true }, "risk.max_group_pct": { gt: 0, max: 100 }, "risk.max_asset_pct": { gt: 0, max: 100 }, "exits.stop_loss_pct": { min: 0, max: 100 }, "exits.take_profit_pct": { min: 0 }, "exits.pre_resolution_hours": { min: 0 }, "risk.max_depth_pct": { gt: 0, max: 100 }, "risk.max_drawdown_pct": { gt: 0, max: 100 },
   "filters.min_liquidity": { min: 0 }, "filters.min_volume": { min: 0 }, "filters.max_spread": { min: 0, max: 1 }, 
@@ -111,6 +112,23 @@ export default function SettingsPage() {
               {num("agent.min_confidence", "Minimum confidence", "0–1", "0.05")}
               {num("agent.max_slippage", "Max slippage", "Fill vs. limit price", "0.005")}
             </CardBody></Card>
+            <Card>
+              <CardHeader ai title="News for event markets" sub="Before estimating an event market (regulation, launches, company actions) the agent reads recent headlines. Free public sources; headlines only, with their publication time. Headlines that mention betting odds or prediction markets are dropped so the AI never sees the market's own price." right={get("news.enabled") ? <Badge tone="ai" dot>On</Badge> : <Badge>Off</Badge>} />
+              <CardBody className="space-y-5">
+                {sw("news.enabled", "Use news", "Only for event markets; price markets never fetch news")}
+                <div>
+                  <div className="label mb-2">Sources</div>
+                  <div className="flex flex-wrap gap-5">
+                    {([["google", "Google News (search)", "verified"], ["cointelegraph", "Cointelegraph (crypto feed)", "verified"], ["gdelt", "GDELT (open news API)", "not verified here"]] as const).map(([id, label, note]) => (
+                      <label key={id} className="flex items-center gap-2 text-[12.5px]"><Switch label={label} checked={(s.news.providers ?? []).includes(id)} onChange={(v) => set("news.providers", v ? [...s.news.providers, id] : s.news.providers.filter((x) => x !== id))} />{label} <span className="text-faint">· {note}</span></label>))}
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-4 gap-5">
+                  {num("news.lookback_days", "Look back (days)", undefined, "1")}{num("news.max_items", "Max headlines", "Per analysis", "1")}{num("news.cache_hours", "Cache (hours)", "Per market; sources are rate-limited", "1")}
+                  {num("news.control_share", "Control share", "Fraction of agent analyses also run WITHOUT news (never traded) to measure whether news help. 0 = off; costs extra calls", "0.05")}
+                </div>
+              </CardBody>
+            </Card>
             <Card>
               <CardHeader title="Strategy profiles" sub="What the agent looks at, per kind of market. A profile with “Analyze with AI” off only records data and never spends tokens. Price markets are off by default: the historical study found no edge there." />
               <CardBody className="space-y-5">

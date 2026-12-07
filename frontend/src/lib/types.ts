@@ -12,6 +12,7 @@ export interface Decision {
   id: number; created_at: string; market_id: string; question: string; p_model: number; p_market: number; p_market_now?: number | null;
   edge: number; confidence: number; p_low: number; p_high: number; action: string; size_usd: number; status: string;
   rationale: string; factors: string[]; risk_checks: Check[]; model: string; tx_id: number | null; resolved_outcome: number | null;
+  news?: NewsItem[] | null; arm?: string | null;
 }
 export interface Tx {
   id: number; created_at: string; updated_at: string; market_id: string; question: string; outcome: "YES" | "NO"; price: number;
@@ -53,6 +54,7 @@ export interface Settings {
   filters: { min_liquidity: number; min_volume: number; max_spread: number; min_days_to_resolution: number; max_days_to_resolution: number; keywords: string };
   notifications: { in_app: boolean; browser: boolean; min_severity: string; on_proposal: boolean; on_risk: boolean; on_transaction: boolean };
   exits: { enabled: boolean; stop_loss_pct: number; take_profit_pct: number; pre_resolution_hours: number };
+  news: { enabled: boolean; providers: string[]; lookback_days: number; max_items: number; cache_hours: number; control_share: number };
   recording: { enabled: boolean; interval_minutes: number; top_n: number; min_liquidity: number };
   preferences: { theme: "dark" | "light"; refresh_seconds: number; currency_decimals: number; compact_numbers: boolean };
   secrets?: { anthropic_configured: boolean; deepseek_configured: boolean };
@@ -73,4 +75,11 @@ export interface LadderBest { net: number; gross: number; fees: number; kind: st
 export interface LadderStatus {
   now: { markets: number; ladders: number; pairs: number; mid_violations: number; touch_violations: number; profitable: number; best_net: number | null; best: LadderBest[] };
   history: { scans: number; pairs_checked: number; mid_violations: number; touch_violations: number; profitable: number; best_net_ever: number | null; since: string | null };
+}
+
+export interface NewsItem { title: string; url: string; source: string; published_at: string; provider: string }
+export interface NewsPreview { query: string; terms: string[]; providers: string[]; from_cache: boolean; errors: string[]; used_for_ai: boolean; items: NewsItem[] }
+export interface NewsAB {
+  pairs: number; resolved: number; pending: number; news_runs: number; no_news_runs: number; min_for_conclusion: number;
+  brier_news?: number; brier_control?: number; brier_market?: number; gain_vs_control?: number; gain_ci?: [number, number]; news_vs_market?: number; markets?: number; conclusive?: boolean;
 }

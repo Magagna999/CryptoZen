@@ -1,5 +1,6 @@
 """Performance analytics from persisted decisions, positions and equity snapshots."""
 import math
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..models import Decision, EquitySnapshot, Position
@@ -24,7 +25,7 @@ def max_drawdown(equities: list[float]) -> dict:
 
 
 def compute(db: Session) -> dict:
-    resolved = db.query(Decision).filter(Decision.resolved_outcome.isnot(None)).all()
+    resolved = db.query(Decision).filter(Decision.resolved_outcome.isnot(None), or_(Decision.arm.is_(None), Decision.arm != "control")).all()
     model_pairs = [(d.p_model, d.resolved_outcome) for d in resolved]
     market_pairs = [(d.p_market, d.resolved_outcome) for d in resolved]
     bins = []
@@ -55,3 +56,34 @@ def compute(db: Session) -> dict:
                     "brier": brier([(d.p_model, d.resolved_outcome) for d in resolved if d.model == m])}
                    for m in sorted({d.model for d in resolved})],
     }
+
+
+def news_ab(db: Session, boot: int = 2000) -> dict:
+    """Do headlines improve the forecast? Paired comparison on the SAME markets: news run vs no-news control vs the market price."""
+    import numpy as np
+
+    ctrl = {c.pair_of: c for c in db.query(Decision).filter(Decision.arm == "control").all() if c.pair_of}
+    news = {d.id: d for d in db.query(Decision).filter(Decision.arm == "news").all()}
+    pairs = [(news[i], c) for i, c in ctrl.items() if i in news]
+    done = [(n, c) for n, c in pairs if n.resolved_outcome is not None]
+    out = {"pairs": len(pairs), "resolved": len(done), "pending": len(pairs) - len(done), "news_runs": len(news),
+           "no_news_runs": db.query(Decision).filter(Decision.arm == "no_news").count(), "min_for_conclusion": 30}
+    if not done:
+        return out
+    y = np.array([n.resolved_outcome for n, _ in done], float)
+    pn, pc, pm = (np.array([getattr(n if k == "n" else c, f) for n, c in done], float) for k, f in (("n", "p_model"), ("c", "p_model"), ("n", "p_market")))
+    bn, bc, bm = (pn - y) ** 2, (pc - y) ** 2, (pm - y) ** 2
+    gain = bc - bn  # >0: the news run was closer to the truth than the control
+    rng = np.random.default_rng(7)
+    groups = {}
+    for i, (n, _) in enumerate(done):
+        groups.setdefault(n.market_id, []).append(i)  # variants/days of one market are one cluster
+    keys = list(groups)
+    means = []
+    for _ in range(boot):
+        pick = [i for k in rng.choice(len(keys), len(keys)) for i in groups[keys[k]]]
+        means.append(gain[pick].mean())
+    out.update({"brier_news": float(bn.mean()), "brier_control": float(bc.mean()), "brier_market": float(bm.mean()),
+                "gain_vs_control": float(gain.mean()), "gain_ci": [float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))],
+                "news_vs_market": float((bm - bn).mean()), "markets": len(keys), "conclusive": len(done) >= 30 and len(keys) >= 15})
+    return out

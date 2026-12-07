@@ -1,5 +1,5 @@
 """User preferences persisted in the database, validated by pydantic."""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from .models import Setting
@@ -93,6 +93,24 @@ class RecordingSettings(BaseModel):
     min_liquidity: float = Field(5000.0, ge=0)
 
 
+class NewsSettings(BaseModel):
+    """Headlines given to the AI for EVENT markets (free public sources; headlines only)."""
+    enabled: bool = True
+    providers: list[str] = ["google", "cointelegraph"]  # google | cointelegraph | gdelt
+    lookback_days: int = Field(7, ge=1, le=30)
+    max_items: int = Field(8, ge=1, le=15)
+    cache_hours: float = Field(6.0, ge=0.1, le=72)
+    control_share: float = Field(0.2, ge=0.0, le=1.0)  # share of analyses that ALSO get a no-news control run, to measure whether news help
+
+    @field_validator("providers")
+    @classmethod
+    def _known(cls, v):
+        bad = [p for p in v if p not in ("google", "cointelegraph", "gdelt")]
+        if bad:
+            raise ValueError(f"unknown news provider(s): {bad}")
+        return list(dict.fromkeys(v))
+
+
 class Preferences(BaseModel):
     theme: str = Field("dark", pattern="^(dark|light)$")
     refresh_seconds: int = Field(15, ge=5, le=300)
@@ -107,6 +125,7 @@ class AppSettings(BaseModel):
     risk: RiskSettings = RiskSettings()
     filters: MarketFilters = MarketFilters()
     notifications: NotificationSettings = NotificationSettings()
+    news: NewsSettings = NewsSettings()
     exits: ExitSettings = ExitSettings()
     recording: RecordingSettings = RecordingSettings()
     preferences: Preferences = Preferences()

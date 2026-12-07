@@ -65,7 +65,7 @@ class ApiClient:
                 pass
         return min(self.backoff_max, self.backoff_base * 2**attempt) * (0.5 + random.random() / 2)
 
-    async def request(self, method: str, path: str, *, params=None, json=None, headers=None):
+    async def request(self, method: str, path: str, *, params=None, json=None, headers=None, raw: bool = False):
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
             resp = None
@@ -77,6 +77,8 @@ class ApiClient:
                 last = e
             else:
                 if resp.status_code < 400:
+                    if raw:
+                        return resp.text
                     try:
                         return resp.json()
                     except ValueError as e:
@@ -98,6 +100,9 @@ class ApiClient:
 
     async def get(self, path, params=None):
         return await self.request("GET", path, params=params)
+
+    async def get_text(self, path, params=None):
+        return await self.request("GET", path, params=params, raw=True)
 
     async def post(self, path, json=None, headers=None):
         return await self.request("POST", path, json=json, headers=headers)

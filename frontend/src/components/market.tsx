@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { api } from "../lib/api";
 import { ago, cents, dateShort, num, pct, short, usd, usdC } from "../lib/format";
 import { useAction, useApi, useToast } from "../lib/hooks";
-import type { Decision, Market, Tx } from "../lib/types";
+import type { Decision, Market, NewsPreview, Tx } from "../lib/types";
 import { AIBadge, Async, Badge, Button, ChartTip, Empty, Field, Input, Modal, ProbBar, Segmented, Table, Td, Th } from "./ui";
 import { useNavigate } from "react-router-dom";
 
@@ -14,12 +14,15 @@ export function MarketDetail({ market, onClose }: { market: Market | null; onClo
   const [interval, setInterval_] = useState("1w");
   const [tab, setTab] = useState<"book" | "trades" | "holders">("book");
   const [propose, setPropose] = useState(false);
+  const [showNews, setShowNews] = useState(false);
+  const [newsRefresh, setNewsRefresh] = useState(0);
   const { toast } = useToast();
   const id = market?.id;
   const hist = useApi<{ t: number; p: number }[]>(`/markets/${id}/history?interval=${interval}&fidelity=${interval === "1h" ? 1 : interval === "1d" ? 5 : interval === "6h" ? 15 : 60}`, { enabled: !!id, live: false, key: ["hist", id, interval] });
   const book = useApi<Book>(`/markets/${id}/book`, { enabled: !!id && tab === "book" });
   const trades = useApi<any[]>(`/markets/${id}/trades?limit=25`, { enabled: !!id && tab === "trades" });
   const holders = useApi<any[]>(`/markets/${id}/holders?limit=20`, { enabled: !!id && tab === "holders" });
+  const newsQ = useApi<NewsPreview>(`/news/preview?market_id=${id}${newsRefresh ? "&refresh=true" : ""}`, { enabled: !!id && showNews, live: false, key: ["news", id, newsRefresh] });
   const decisions = useApi<Decision[]>(`/decisions?market_id=${id}&limit=1`, { enabled: !!id, key: ["dec-market", id] });
   const analyze = useAction(() => api.post<Decision>(`/agent/analyze/${id}`), [["dec-market", id!], ["/decisions?limit=50"], ["/transactions?status=proposed"]], (d) => toast(`AI estimate ${pct(d.p_model)} vs market ${pct(d.p_market)} → ${d.action}`, "success"));
   if (!market) return null;
@@ -28,7 +31,7 @@ export function MarketDetail({ market, onClose }: { market: Market | null; onClo
     <Modal open onClose={onClose} wide title={<span className="leading-snug">{m.question}</span>}
       footer={<><Button onClick={onClose}>Close</Button><a href={m.url} target="_blank" rel="noreferrer"><Button>Open on Polymarket ↗</Button></a><Button variant="ai" loading={analyze.isPending} onClick={() => analyze.mutate(undefined as never)}><Sparkles size={14} />Analyze with AI</Button><Button variant="primary" onClick={() => setPropose(true)}>Propose trade</Button></>}>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        {[["YES " + m.yes_label, cents(m.yes_price)], ["NO " + m.no_label, cents(m.no_price)], ["Spread", m.spread.toFixed(3)], ["Resolves", dateShort(m.end_date)], ["Liquidity", usdC(m.liquidity)], ["Volume", usdC(m.volume)], ["24h volume", usdC(m.volume_24h)], ["Tick / min size", `${m.tick_size ?? "—"} / ${m.min_order_size ?? "—"}`]].map(([l, v]) => (
+        {[[m.yes_label.toLowerCase() === "yes" ? "YES" : `YES · ${m.yes_label}`, cents(m.yes_price)], [m.no_label.toLowerCase() === "no" ? "NO" : `NO · ${m.no_label}`, cents(m.no_price)], ["Spread", m.spread.toFixed(3)], ["Resolves", dateShort(m.end_date)], ["Liquidity", usdC(m.liquidity)], ["Volume", usdC(m.volume)], ["24h volume", usdC(m.volume_24h)], ["Tick / min size", `${m.tick_size ?? "—"} / ${m.min_order_size ?? "—"}`]].map(([l, v]) => (
           <div key={l} className="rounded-xl bg-raised p-3"><div className="label">{l}</div><div className="num text-[16px] font-semibold mt-1">{v}</div></div>
         ))}
       </div>
@@ -54,6 +57,16 @@ export function MarketDetail({ market, onClose }: { market: Market | null; onClo
             </AreaChart></ResponsiveContainer>
           )}
         </Async>
+      </div>
+      <div className="mt-5">
+        <div className="flex items-center justify-between mb-2"><h2>News the AI would read</h2><div className="flex gap-2">{showNews && <Button size="sm" loading={newsQ.isFetching} onClick={() => setNewsRefresh((n) => n + 1)}>Refresh</Button>}{!showNews && <Button size="sm" onClick={() => setShowNews(true)}>Show headlines</Button>}</div></div>
+        {showNews && <Async q={newsQ} skeleton={3} empty={{ when: (d) => d.items.length === 0, node: <div className="text-mute text-[12.5px] pb-2">No relevant headlines in the last days{newsQ.data?.errors.length ? ` (source errors: ${newsQ.data.errors.join("; ")})` : ""}. Search used: <span className="num">{newsQ.data?.query}</span></div> }}>
+          {(n) => (<div className="space-y-1.5">
+            {!n.used_for_ai && <div className="text-warn text-[12px]">Preview only: this is a price market, so the agent does not use news for it.</div>}
+            {n.items.map((i) => (<a key={i.url} href={i.url} target="_blank" rel="noreferrer noopener" className="flex gap-3 rounded-lg bg-raised/60 hover:bg-raised px-3 py-2 text-[12.5px]"><span className="num text-faint shrink-0 w-[92px]">{new Date(i.published_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span><span className="flex-1 min-w-0"><span className="block truncate">{i.title}</span><span className="text-faint text-[11.5px]">{i.source || i.provider}</span></span></a>))}
+            <div className="text-faint text-[11.5px]">Search: <span className="num">{n.query}</span> · sources: {n.providers.join(", ")}{n.from_cache ? " · cached" : ""}{n.errors.length ? ` · issues: ${n.errors.join("; ")}` : ""}</div>
+          </div>)}
+        </Async>}
       </div>
       <div className="mt-5 mb-2"><Segmented value={tab} onChange={setTab} options={[{ value: "book", label: "Order book" }, { value: "trades", label: "Recent trades" }, { value: "holders", label: "Top holders" }]} /></div>
       {tab === "book" && (

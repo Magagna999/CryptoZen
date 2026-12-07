@@ -122,6 +122,16 @@ or after 24h), further variants of an already-picked event/correlated group, rec
 everything beyond the **daily call budget** (default 100). If nothing can be traded (emergency stop, drawdown, max open
 positions, daily loss, no cash) the cycle makes zero calls. Every LLM call is logged. Data recording continues for all kinds.
 
+## News for event markets
+For **event** markets (regulation, launches, company actions) the agent first reads recent **headlines** (free sources: Google News
+RSS and Cointelegraph RSS verified; GDELT implemented but not reachable from the build sandbox, so unverified). Each headline carries its
+publication time (UTC); results are cached per market (6h), requests are spaced and a source that errors rests for 15 minutes.
+Headlines that mention odds / prediction markets / Polymarket are dropped so the AI never sees the market's own price. Preview what the AI
+would read in any market's detail window (**News the AI would read**, free of AI cost). To measure whether news help, ~20% of agent analyses
+also run a **control without news** (stored, never traded); **Analytics -> Do news help the AI?** compares both against the real outcomes
+once markets resolve (needs >= 30 resolved pairs on 15+ markets; event markets resolve slowly). Settings -> Agent -> News.
+Headlines are public information the market has probably already priced in: whether they give an edge is exactly what that test decides.
+
 ## Money-management rules (all editable in Settings, enforced at proposal AND again at signature)
 | Rule | Default | Notes |
 |---|---|---|
@@ -144,7 +154,7 @@ In a future live mode exits would have to be proposed for your signature (live e
 
 ## Tests
 ```bash
-cd backend && .venv/bin/python -m pytest -q          # 127 tests, no network (mocked HTTP + fake WebSocket server)
+cd backend && .venv/bin/python -m pytest -q          # 150 tests, no network (mocked HTTP + fake WebSocket server)
                                                      # research tests need `pip install -r requirements-research.txt`, otherwise they are skipped
 cd backend && .venv/bin/python -m scripts.verify_polymarket   # live smoke test of all Polymarket endpoints
 cd backend && .venv/bin/python -m scripts.scan_ladders_live     # strike-ladder consistency at executable prices (also runs inside the app)
