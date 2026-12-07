@@ -59,8 +59,9 @@ def compute(db: Session) -> dict:
 
 
 def news_ab(db: Session, boot: int = 2000) -> dict:
-    """Do headlines improve the forecast? Paired comparison on the SAME markets: news run vs no-news control vs the market price."""
-    import numpy as np
+    """Do headlines improve the forecast? Paired comparison on the SAME markets: news run vs no-news control vs the market price.
+    Pure Python on purpose: the app must not depend on the optional research libraries (numpy/pandas)."""
+    import random
 
     ctrl = {c.pair_of: c for c in db.query(Decision).filter(Decision.arm == "control").all() if c.pair_of}
     news = {d.id: d for d in db.query(Decision).filter(Decision.arm == "news").all()}
@@ -70,20 +71,20 @@ def news_ab(db: Session, boot: int = 2000) -> dict:
            "no_news_runs": db.query(Decision).filter(Decision.arm == "no_news").count(), "min_for_conclusion": 30}
     if not done:
         return out
-    y = np.array([n.resolved_outcome for n, _ in done], float)
-    pn, pc, pm = (np.array([getattr(n if k == "n" else c, f) for n, c in done], float) for k, f in (("n", "p_model"), ("c", "p_model"), ("n", "p_market")))
-    bn, bc, bm = (pn - y) ** 2, (pc - y) ** 2, (pm - y) ** 2
-    gain = bc - bn  # >0: the news run was closer to the truth than the control
-    rng = np.random.default_rng(7)
-    groups = {}
+    mean = lambda xs: sum(xs) / len(xs)  # noqa: E731
+    bn = [(n.p_model - n.resolved_outcome) ** 2 for n, _ in done]
+    bc = [(c.p_model - n.resolved_outcome) ** 2 for n, c in done]
+    bm = [(n.p_market - n.resolved_outcome) ** 2 for n, _ in done]
+    gain = [c_ - n_ for n_, c_ in zip(bn, bc)]  # >0: the news run was closer to the truth than the control
+    groups: dict[str, list[int]] = {}
     for i, (n, _) in enumerate(done):
-        groups.setdefault(n.market_id, []).append(i)  # variants/days of one market are one cluster
-    keys = list(groups)
-    means = []
+        groups.setdefault(n.market_id, []).append(i)  # several analyses of one market are ONE cluster
+    keys, rng, means = list(groups), random.Random(7), []
     for _ in range(boot):
-        pick = [i for k in rng.choice(len(keys), len(keys)) for i in groups[keys[k]]]
-        means.append(gain[pick].mean())
-    out.update({"brier_news": float(bn.mean()), "brier_control": float(bc.mean()), "brier_market": float(bm.mean()),
-                "gain_vs_control": float(gain.mean()), "gain_ci": [float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))],
-                "news_vs_market": float((bm - bn).mean()), "markets": len(keys), "conclusive": len(done) >= 30 and len(keys) >= 15})
+        pick = [i for k in (rng.choice(keys) for _ in keys) for i in groups[k]]
+        means.append(mean([gain[i] for i in pick]))
+    means.sort()
+    out.update({"brier_news": mean(bn), "brier_control": mean(bc), "brier_market": mean(bm), "gain_vs_control": mean(gain),
+                "gain_ci": [means[int(0.025 * boot)], means[int(0.975 * boot) - 1]], "news_vs_market": mean(bm) - mean(bn),
+                "markets": len(keys), "conclusive": len(done) >= 30 and len(keys) >= 15})
     return out
