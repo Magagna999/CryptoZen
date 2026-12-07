@@ -1,0 +1,6 @@
+# Lint = bug-finding rules only (undefined names, unused imports/variables, exception chaining), not style.
+target-version = "py311"
+extend-exclude = [".venv", "data"]
+
+[lint]
+select = ["F", "E9", "B904"]
