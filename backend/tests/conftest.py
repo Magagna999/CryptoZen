@@ -29,4 +29,12 @@ def clean_state():
 
     agent._last_sweep = time.time()  # no automatic startup sweep in tests (it would record snapshots/scans and hit the network); tests that need one set it to 0
     wallet_check._nonces.clear()
+    from app.services import news as news_svc
+
+    class _Offline:  # tests must never reach Google News / GDELT: real headlines would add control runs and change the results
+        async def fetch(self, *a, **k):
+            return [], ["offline in tests"]
+
+    real_client, news_svc.client = news_svc.client, _Offline()
     yield
+    news_svc.client = real_client
